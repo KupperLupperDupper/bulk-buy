@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/header.jpg" alt="Bulk Buy: set the amount and buy once" width="100%">
+</p>
+
 <h1 align="center">Bulk Buy</h1>
 
 <p align="center"><i>Ask for ten, pay for ten, carry ten.</i></p>
@@ -7,11 +11,21 @@
   <img src="https://img.shields.io/badge/mode-story%20only-c9a46a" alt="Story mode only">
   <img src="https://img.shields.io/badge/languages-13-c9a46a" alt="13 languages">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555" alt="MIT license"></a>
+  <a href="https://github.com/KupperLupperDupper/bulk-buy/releases/latest"><img src="https://img.shields.io/github/v/release/KupperLupperDupper/bulk-buy?color=8b1e1e" alt="Latest release"></a>
 </p>
 
 Buys several of an item at a time in **Red Dead Redemption 2 story mode**. Set the amount, buy once, and you get and pay for all of them in one go.
 
-<p align="center"><img src="docs/images/butcher.jpg" alt="The butcher's menu with the Amount line above Buy" width="80%"></p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/amount.jpg" alt="The catalogue with Amount: 5"></td>
+    <td width="50%"><img src="docs/images/bought.jpg" alt="The notice 5x Canned Apricots after one purchase"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>1.</b> Set the amount</td>
+    <td align="center"><b>2.</b> Buy once and get them all</td>
+  </tr>
+</table>
 
 ## ✦ Where it works
 
@@ -56,7 +70,7 @@ It does not hook the game's code, write to its script memory, press keys for you
 ## ✦ Install
 
 1. Install ScriptHookRDR2 first.
-2. Download the zip from [Releases](https://github.com/KupperLupperDupper/bulk-buy/releases).
+2. Download the zip from [latest release](https://github.com/KupperLupperDupper/bulk-buy/releases/latest).
 3. Close the game and put `BulkBuy.asi` and `BulkBuy.ini` in the game folder, next to `RDR2.exe`.
 
 To remove the mod, delete `BulkBuy.asi`, `BulkBuy.ini` and `BulkBuy.log` from the game folder.
@@ -105,7 +119,7 @@ Every push is built and tested by [GitHub Actions](.github/workflows/build.yml).
 
 ## ✦ AI disclosure
 
-This mod was made together with an AI assistant (Claude by Anthropic). The AI wrote most of the code, the tests and this text, and found how the shops work in the decompiled game scripts. The author decided what the mod should do, tested it in the game, reported what went wrong, and decides what is released. No AI-generated images, voices or game assets are included: the picture is a screenshot from the game.
+This mod was made together with an AI assistant (Claude by Anthropic). The AI wrote most of the code, the tests and this text, and found how the shops work in the decompiled game scripts. The author decided what the mod should do, tested it in the game, reported what went wrong, and decides what is released. No AI-generated images, voices or game assets are included: the pictures are screenshots from the game.
 
 ## ✦ Credits
 
