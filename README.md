@@ -64,13 +64,13 @@ It does not hook the game's code, write to its script memory, press keys for you
 ## ✦ Requirements
 
 - Game version **1.0.1491.50**. On any other version the mod turns itself off. Set `check_version=0` in `BulkBuy.ini` to try another version **at your own risk**: the places it reads may have moved.
-- ScriptHookRDR2 and an ASI loader: Alexander Blade's [ScriptHookRDR2](http://www.dev-c.com/rdr2/scripthookrdr2/).
+- ScriptHookRDR2 and an ASI loader: either Alexander Blade's [ScriptHookRDR2](http://www.dev-c.com/rdr2/scripthookrdr2/) or [ScriptHookRDR2 V2](https://www.nexusmods.com/reddeadredemption2/mods/1472). V2 2.0 exports every function the mod uses; the mod has been played with Alexander Blade's.
 - Story mode only. Remove script mods before you play Red Dead Online.
 
 ## ✦ Install
 
 1. Install ScriptHookRDR2 first.
-2. Download the zip from [latest release](https://github.com/KupperLupperDupper/bulk-buy/releases/latest).
+2. Download the zip from [Nexus Mods](https://www.nexusmods.com/reddeadredemption2/mods/12414) or the [latest release](https://github.com/KupperLupperDupper/bulk-buy/releases/latest).
 3. Close the game and put `BulkBuy.asi` and `BulkBuy.ini` in the game folder, next to `RDR2.exe`.
 
 To remove the mod, delete `BulkBuy.asi`, `BulkBuy.ini` and `BulkBuy.log` from the game folder.
