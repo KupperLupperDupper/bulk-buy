@@ -1,0 +1,82 @@
+# Builds the mod and runs the tests on every push and pull request.
+# A tag like v0.4.0 also makes the release: the zip that is uploaded to Nexus Mods, with its SHA-256.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Read only by default; only the release job may write (CI-01).
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Check the version
+        id: version
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $m = Select-String -Path src/main.cpp -Pattern 'Bulk Buy (\d+\.\d+\.\d+)' | Select-Object -First 1
+          if (-not $m) { throw 'The version was not found in src/main.cpp.' }
+          $version = $m.Matches[0].Groups[1].Value
+          if ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -ne "v$version") { throw "Tag $env:REF_NAME does not match version $version in src/main.cpp." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $stage = 'build/package'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item build/BulkBuy.asi, BulkBuy.ini $stage
+          Copy-Item LICENSE "$stage/BulkBuy-LICENSE.txt"
+          $zip = "build/BulkBuy-$env:VERSION.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  BulkBuy-$env:VERSION.zip" | Set-Content "$zip.sha256" -Encoding ascii
+          Get-Content "$zip.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BulkBuy
+          path: |
+            build/BulkBuy-*.zip
+            build/BulkBuy-*.zip.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: BulkBuy
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release create "$TAG" dist/* --repo "$REPO" --title "Bulk Buy ${TAG#v}" --generate-notes

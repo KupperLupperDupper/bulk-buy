@@ -1,0 +1,506 @@
+// Bulk Buy: buys a chosen number of an item in one go, under Horse Provisions in the stable, at the butcher and
+// in the catalogue (ADR-006).
+// The player buys the first one; the mod adds the rest to the satchel and takes the same price for each. It never writes a global
+// and never presses anything for the player.
+// It also writes what the shops do to BulkBuy.log.
+#include "buy.h"
+#include "lang.h"
+#include "pad.h"
+#include "screen.h"
+#include "scripthook.h"
+#include "watch.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <map>
+#include <share.h>
+#include <string>
+#include <vector>
+
+#pragma comment(lib, "version.lib")
+#pragma comment(lib, "user32.lib")
+
+namespace {
+
+// Global_1945188 in the 1.0.1491.50 scripts: an array (count first) of 48 prompts with 18 slots each.
+constexpr int kTable = 1945188, kSlots = 48, kStride = 18;
+constexpr int kPriority = 0, kFlags = 1, kHandle = 3, kControl = 4, kThread = 16, kInUse = 2, kDisabled = 4;
+// Global_1914319: f_3 is an array of shops with 446 slots each, f_16855 the shop in use (-1 for none), and
+// f_16855.f_3 what the shop menu has selected.
+constexpr int kShopData = 1914319, kShopArray = kShopData + 3, kShopStride = 446, kShelfItem = 415;
+constexpr int kShopInUse = kShopData + 16855, kMenu = kShopInUse + 3;
+constexpr int kStable = 9, kButcher = 10;                      // their numbers in f_16855 (seen in the game 2026-12-21)
+constexpr UINT32 kBack = 0x4C999AAD;                           // menu f_1 after Back, until something is chosen again
+constexpr UINT32 kAccept = bb::Joaat("INPUT_GAME_MENU_ACCEPT");
+constexpr int kMostLines = 20000;
+
+std::string g_base;                  // path without extension, next to the .asi
+std::atomic<int> g_steps{0};         // presses of the amount keys since the last frame: up minus down
+int g_keyLess = 'A', g_keyMore = 'D';
+
+struct Config {
+    bool messages = true, playStation = false;
+    float lineRight = 1863, lineY = 922;     // right edge and middle of the line now, in 1920x1080 pixels
+    float listY = 922, catalogueY = 728;     // its height in the list menu (above Buy and Back) and in the catalogue, which has more hints
+    bool catalogueZoom = false;              // whether a controller's trigger may still zoom in the catalogue
+    int messageSize = 29;
+    float messageY = 1010;
+    int keySize = 17, textSize = 27;
+    float keyDrop = 1, textDrop = 2;
+    char keyFont[32] = "gamername";
+    int language = -1;                       // -1 follows the game
+} g_cfg;
+bb::Screen g_screen;
+HWND g_window;                       // the game's window, for the mouse
+int g_lang = 0;
+
+FILE* g_log;
+int g_lines;
+
+void Log(const char* format, ...) {
+    if (!g_log || g_lines >= kMostLines) return;
+    ++g_lines;
+    static const ULONGLONG start = GetTickCount64();
+    fprintf(g_log, "[%8llu] ", GetTickCount64() - start);        // real time: the game's timer runs slow in some menus
+    va_list args;
+    va_start(args, format);
+    vfprintf(g_log, format, args);
+    va_end(args);
+    fputc('\n', g_log);
+    fflush(g_log);
+}
+
+int Int(const char* key, int fallback) {
+    return static_cast<int>(GetPrivateProfileIntA("General", key, fallback, (g_base + ".ini").c_str()));
+}
+
+// Read again twice a second while the line is shown, so the looks can be changed without a restart.
+void LoadConfig() {
+    g_keyLess = Int("less_key", 'A');
+    g_keyMore = Int("more_key", 'D');
+    g_cfg.listY = static_cast<float>(Int("line_y", 922));
+    g_cfg.catalogueY = static_cast<float>(Int("catalogue_line_y", 728));
+    g_cfg.catalogueZoom = Int("catalogue_pad_zoom", 0) != 0;
+    g_cfg.messages = Int("messages", 1) != 0;
+    g_cfg.playStation = Int("pad_buttons", 0) == 1;
+    g_cfg.lineRight = static_cast<float>(Int("line_right", 1863));
+    g_screen.edges = Int("hints_at_edge", 1) != 0;
+    char code[16];
+    GetPrivateProfileStringA("General", "language", "auto", code, sizeof(code), (g_base + ".ini").c_str());
+    g_cfg.language = bb::LanguageFromCode(code);
+}
+
+std::string GameVersion() {
+    char path[MAX_PATH];
+    GetModuleFileNameA(nullptr, path, MAX_PATH);
+    DWORD ignored, size = GetFileVersionInfoSizeA(path, &ignored);
+    std::vector<char> data(size);
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT length = 0;
+    if (!size || !GetFileVersionInfoA(path, 0, size, data.data()) ||
+        !VerQueryValueA(data.data(), "\\", reinterpret_cast<void**>(&info), &length) || !info) return "unknown";
+    char out[64];
+    snprintf(out, sizeof(out), "%u.%u.%u.%u", HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS),
+             HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS));
+    return out;
+}
+
+// Natives that only read
+int CashNow() { return Invoke<int>(0x0C02DABFA3B98176); }
+bool ScriptRuns(UINT32 hash) { return Invoke<int>(0x8E34C953364A76DD, hash) > 0; }
+UINT32 ThreadScript(int thread) { return Invoke<UINT32>(0x724CB89D35B283D0, thread); }
+bool PromptValid(int prompt) { return Invoke<int>(0x347469FBDD1589A9, prompt) != 0; }
+bool PromptActive(int prompt) { return Invoke<int>(0x546E342E01DE71CF, prompt) != 0; }
+bool AppRuns(UINT32 app) { return Invoke<int>(0x4E511D093A86AD49, app) != 0; }
+bool JustPressed(UINT32 control) {      // also when the script has turned the control off for the player
+    return Invoke<int>(0x580417101DDB492F, 2, control) != 0 || Invoke<int>(0x91AEF906BCA88877, 2, control) != 0;
+}
+
+int Global(int id) {
+    const UINT64* p = getGlobalPtr(id);
+    return p ? static_cast<int>(*p) : 0;
+}
+
+const char* Tr(bb::Msg msg) { return bb::Tr(g_lang, msg); }
+int Language() {
+    if (g_cfg.language >= 0) return g_cfg.language;
+    const int game = Invoke<int>(0xDB917DA5C6835FCC);                         // GET_CURRENT_LANGUAGE
+    return game >= 0 && game < bb::kLanguages ? game : 0;
+}
+
+#include "ui.h"
+
+// The player's inventory: how many of an item, how many fit, and adding more the way the shop scripts do.
+namespace satchel {
+int Id() { return Invoke<int>(0x7C7E4AB748EA3B07) ? 5 : 1; }                                     // _INVENTORY_IS_USING_BACKUP_INVENTORY
+int Count(int item) { return Invoke<int>(0xE787F05DFC977BDE, Id(), item, false); }
+// The number behind "Carrying 27 of 99": it follows the player's satchel, except for items without such a limit.
+int Most(int item) {
+    if (Invoke<int>(0xF4452CE83118C738, item, bb::Joaat("DEFAULT"))) return Invoke<int>(0xADDD1E7C0ECF7D95, Id(), item);   // _GET_ITEM_ROLE_MAX_LEVEL_COUNT
+    return Invoke<int>(0xE80E50BEE276A54A, item, bb::Joaat("SLOTID_SATCHEL"));                   // _GET_ITEM_SLOT_MAX_COUNT
+}
+bool Add(int item, int count) {
+    UINT64 none[8] = {}, owner[8] = {}, added[8] = {};
+    Invoke<int>(0x886DFD3E185C8A89, Id(), &none[0], bb::Joaat("CHARACTER"), bb::Joaat("SLOTID_NONE"), &owner[0]);          // INVENTORY_GET_GUID_FROM_ITEMID
+    if (!Invoke<int>(0xB881CA836CC4B6D4, &owner[0])) return false;                               // _INVENTORY_IS_GUID_VALID
+    return Invoke<int>(0xCB5D11F9508A928D, Id(), &added[0], &owner[0], item, bb::Joaat("SLOTID_SATCHEL"), count,
+                       bb::Joaat("ADD_REASON_PURCHASED")) != 0;                                  // _INVENTORY_ADD_ITEM_WITH_GUID
+}
+}  // namespace satchel
+
+// Takes the money, and keeps the game's two totals the shop scripts keep.
+void Pay(int cents) {
+    Invoke<void>(0x466BC8769CF26A7A, cents);                                                     // _MONEY_DECREMENT_CASH_BALANCE
+    UINT64 career[2] = {bb::Joaat("CAREER_CASH")}, spent[2] = {bb::Joaat("LIFETIME_MONEY_SPENT_IN_SHOPS")};
+    Invoke<int>(0xBD861AE8A5181ED7, &career[0], cents);                                          // _STAT_ID_DECREMENT_INT
+    Invoke<int>(0x6A0184E904CDF25E, &spent[0], cents);                                           // _STAT_ID_INCREMENT_INT
+}
+
+// Buys the rest after the player's own purchase, in one go. Pays only for what arrived. Returns how many purchases it made,
+// or 0 when the game refused and nothing has changed.
+int BuyRest(int rest, int gain, int price, int item) {
+    const int before = satchel::Count(item);
+    if (!satchel::Add(item, rest * gain)) {
+        Log("the game refused %d more", rest);
+        return 0;
+    }
+    int arrived = satchel::Count(item) - before;
+    for (int i = 0; i < 60 && arrived <= 0; ++i) {
+        scriptWait(0);
+        arrived = satchel::Count(item) - before;
+    }
+    const int made = (std::max)(0, (std::min)(rest, arrived / gain));
+    if (made) Pay(made * price);
+    Log("one purchase of %d more: %d arrived, paid %d", rest, arrived, made * price);
+    return made;
+}
+
+// The game's own notice at the right, "Apple", has just been posted for the player's purchase of one. This puts the notice the
+// game shows for several, "5x Apple", in its place, built the way the shop scripts build it.
+class Notice {
+public:
+    // At once, before the game has drawn its own.
+    void Bought(int item, int count) {
+        item_ = item;
+        count_ = count;
+        frames_ = 0;
+        again_ = false;
+        Replace();
+    }
+
+    // If the game's notice shows all the same, it is replaced once more.
+    void Update() {
+        if (!count_) return;
+        const int now = Current();
+        if (now && now != posted_ && !again_) {
+            again_ = true;
+            Log("another notice %08X is shown, replaced once more", now);
+            Replace();
+        } else if (++frames_ >= 15) {
+            Log("notice %08X for %d, shown now: %08X", posted_, count_, now);
+            count_ = 0;
+        }
+    }
+
+private:
+    static constexpr int kChannel = 7;                               // the notices at the right; the id of one is 7 << 16 and a number
+
+    static int Current() { return Invoke<int>(0xC17F69E1418CD11F, kChannel); }                   // UI_FEED_GET_CURRENT_MESSAGE
+    void Replace() {
+        Invoke<void>(0xDD1232B332CBB9E7, kChannel, true, false);                                 // UI_FEED_CLEAR_CHANNEL
+        posted_ = Post();
+    }
+    static constexpr UINT64 kVarString = 0xFA925AC00EB830B9;
+
+    int Post() const {
+        // The item's picture for the inventory: entries of name, dictionary and kind.
+        UINT64 ui[128] = {};
+        ui[2] = 5;
+        ui[18] = 8;
+        const char *picture = "_PLACEHOLDER", *dictionary = "inventory_items";
+        if (Invoke<int>(0xB86F7CC2DC67AC60, item_, &ui[0])) {                                    // _ITEMDATABASE_FILLOUT_UI_DATA
+            for (int i = 0; i < 5; ++i) {
+                const char* name = reinterpret_cast<const char*>(ui[3 + i * 3]);
+                const char* from = reinterpret_cast<const char*>(ui[4 + i * 3]);
+                if (!name || !*name || !from || !*from || static_cast<UINT32>(ui[5 + i * 3]) != bb::Joaat("INVENTORY")) continue;
+                if (bb::Joaat(from) == bb::Joaat("UI_ITEMVIEWER")) continue;
+                picture = name;
+                dictionary = from;
+                break;
+            }
+        }
+        // Yellow for the items the game calls overpowered, white for the rest, as the shop scripts do.
+        const UINT32 colour = Invoke<int>(0x337F88E3A063995F, item_) ? bb::Joaat("COLOR_RPG_SPECIAL_1") : bb::Joaat("COLOR_PURE_WHITE");   // _ITEMDATABASE_IS_OVERPOWERED_ITEM
+        const char* name = Invoke<const char*>(kVarString, 0, item_);
+        const char* text = Invoke<const char*>(kVarString, 10, "ITEM_GET_PUMP_MULT", name, count_);
+        text = Invoke<const char*>(kVarString, 42, "COLOR_STRING", Invoke<const char*>(0xBCC2CFADEA1AEA6C, colour), text);
+        UINT64 setup[16] = {450}, data[16] = {};
+        const char *sounds = "Transaction_Feed_Sounds", *sound = "Transaction_Positive";
+        std::memcpy(&setup[1], &sounds, 8);
+        std::memcpy(&setup[2], &sound, 8);
+        std::memcpy(&data[1], &text, 8);
+        std::memcpy(&data[2], &dictionary, 8);
+        data[3] = bb::Joaat(picture);
+        data[5] = colour;
+        return Invoke<int>(0xB249EBCB30DD88E0, &setup[0], &data[0], true);                       // _UI_FEED_POST_SAMPLE_TOAST_RIGHT
+    }
+
+    int item_ = 0, count_ = 0, frames_ = 0, posted_ = 0;
+    bool again_ = false;
+};
+
+// What is selected under Horse Provisions, at the butcher or in the catalogue, or item 0 when it is something else.
+class Provisions {
+public:
+    // opened is the prompt that opened the menu: the butcher's list for selling must be left alone.
+    void Opened(UINT32 opened) { opened_ = opened; event_ = static_cast<UINT32>(Global(kMenu + 1)); left_ = false; }
+
+    bb::View Read(int cash) {
+        bb::View v;
+        v.cash = cash;
+        const int shop = Global(kShopInUse);
+        const bool butcher = shop == kButcher && opened_ == bb::Joaat("INPUT_SHOP_BUY");
+        // Back is the last event long after it was pressed, also in the next shop, so only a new one counts.
+        const UINT32 event = static_cast<UINT32>(Global(kMenu + 1));
+        if (event != event_) { event_ = event; left_ = event == kBack; }
+        if ((shop != kStable && !butcher) || left_) return v;
+        const int item = Global(kMenu + 9), entry = Global(kMenu + 10);
+        if (!item || !entry || !Invoke<int>(0x1E7130793AAAAB8D, entry)) return v;                // DATABINDING_IS_ENTRY_VALID
+        if (!Wanted(item, butcher)) return v;
+        const UINT32 kind = Invoke<UINT32>(0xFFC566A4801F6B40, entry, "uiItemType");             // _READ_DATA_INT_FROM_PARENT
+        if (kind == bb::Joaat("GSUI_ACTION_CARE_HORSE")) return v;                               // a service, not goods
+        v.price = Invoke<int>(0xFFC566A4801F6B40, entry, "price");
+        if (v.price <= 0) return v;
+        Fill(v, item, kind);
+        return v;
+    }
+
+    // The catalogue: open says whether its Buy is on the screen. It goes away for a moment during a purchase, so the item is
+    // kept a little longer. The price is not known.
+    bb::View ReadCatalogue(int cash, bool open, ULONGLONG now) {
+        bb::View v;
+        v.cash = cash;
+        const int item = Global(kMenu + 6);
+        if (open) { seen_ = item; until_ = now + 1000; }
+        if (!item || item != seen_ || now >= until_ || !Wanted(item, true)) return v;
+        v.shown = open;
+        Fill(v, item, 0);
+        return v;
+    }
+
+private:
+    void Fill(bb::View& v, int item, UINT32 kind) {
+        v.item = item;
+        const int most = satchel::Most(item), have = satchel::Count(item);
+        v.have = have;
+        if (most > 0 && have >= 0 && have <= most) v.room = most - have;
+        if (changed_({item, v.price, have, most}))
+            Log("item %08X, kind %08X: price %d, have %d of %d", item, kind, v.price, have, most);
+    }
+    bool Wanted(int item, bool provisions) {
+        const UINT32 type = Type(item);
+        if (type == bb::Joaat("CONSUMABLE") || (provisions && type == bb::Joaat("PROVISION"))) return true;
+        if (skipped_(item)) Log("item %08X is of type %08X, left alone", item, type);
+        return false;
+    }
+    UINT32 Type(int item) {
+        const auto known = types_.find(item);
+        if (known != types_.end()) return known->second;
+        UINT64 info[64] = {};
+        const bool ok = Invoke<int>(0xFE90ABBCBFDC13B2, item, &info[0]) != 0;                    // ITEMDATABASE_FILLOUT_ITEM_INFO
+        return types_[item] = ok ? static_cast<UINT32>(info[2]) : 0;
+    }
+    std::map<int, UINT32> types_;
+    bb::Changed<std::array<int, 4>> changed_;
+    bb::Changed<int> skipped_;
+    UINT32 opened_ = 0, event_ = 0;
+    bool left_ = false;
+    int seen_ = 0;
+    ULONGLONG until_ = 0;
+};
+
+std::vector<bb::Prompt> ReadPrompts() {
+    std::vector<bb::Prompt> prompts;
+    for (int i = 0; i < kSlots; ++i) {
+        const int entry = kTable + 1 + i * kStride, flags = Global(entry + kFlags), handle = Global(entry + kHandle);
+        if (!(flags & kInUse) || !PromptValid(handle)) continue;
+        prompts.push_back({ThreadScript(Global(entry + kThread)), static_cast<UINT32>(Global(entry + kControl)),
+                           Global(entry + kPriority), !(flags & kDisabled), PromptActive(handle)});
+    }
+    return prompts;
+}
+
+int ShelfItem(int shop) {
+    const int shops = Global(kShopArray);
+    return shop >= 0 && shop < shops && shops < 100 ? Global(kShopArray + 1 + shop * kShopStride + kShelfItem) : 0;
+}
+
+void ScriptMain() {
+    g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
+    const std::string version = GameVersion();
+    Log("Bulk Buy 0.4.0, game %s", version.c_str());
+    if (GetPrivateProfileIntA("General", "check_version", 1, (g_base + ".ini").c_str()) && version != "1.0.1491.50") {
+        Log("OFF: built for 1.0.1491.50. The places it reads may have moved.");
+        while (true) scriptWait(1000);      // a script's main must never return to ScriptHook
+    }
+    const int header = Global(kTable);
+    if (header < kSlots || header > kSlots + 2) {       // filled in when the save loads, so this only informs
+        Log("prompt table header %d at the start", header);
+    }
+
+    bb::Changed<std::string> scriptsChanged, promptsChanged;
+    bb::Changed<std::array<int, 8>> menuChanged;
+    bb::Changed<bool> tableChanged, appChanged;
+    bb::Cash cash;
+    std::string scripts;
+    ULONGLONG nextCheck = 0;
+    bool tableOk = false;
+
+    LoadConfig();
+    Provisions provisions;
+    Messages messages;
+    Notice notice;
+    Pad pad;
+    keys::Sounds sounds;
+    bb::View last;                              // the frame before
+    int amount = 1, pressKey = 0;               // the amount key last pressed, shown pressed until pressUntil
+    ULONGLONG pressUntil = 0;
+    UINT32 opener = 0;                          // the Buy or Sell prompt last pressed
+
+    while (true) {
+        scriptWait(0);
+        const ULONGLONG now = GetTickCount64();
+        if (now >= nextCheck) {
+            nextCheck = now + 500;
+            scripts.clear();
+            for (const char* shop : bb::kShops) if (ScriptRuns(bb::Joaat(shop))) scripts += std::string(scripts.empty() ? "" : ", ") + shop;
+            if (scriptsChanged(scripts)) Log("shop scripts: %s", scripts.empty() ? "none" : scripts.c_str());
+            if (last.item) LoadConfig();
+            if (!scripts.empty()) { ReadScreen(); g_lang = Language(); }
+            const int count = Global(kTable);
+            tableOk = count >= kSlots && count <= kSlots + 2;
+            if (tableChanged(tableOk)) Log("prompt table header %d: %s", count, tableOk ? "ok" : "unexpected, prompts are not read");
+        }
+
+        const bool menu = AppRuns(bb::Joaat("SHOP_MENU"));
+        if (appChanged(menu)) {
+            Log("list menu %s", menu ? "open" : "closed");
+            if (menu) provisions.Opened(opener);
+        }
+
+        const std::vector<bb::Prompt> all = tableOk ? ReadPrompts() : std::vector<bb::Prompt>{};
+        std::vector<bb::Prompt> prompts;
+        std::copy_if(all.begin(), all.end(), std::back_inserter(prompts), [](const bb::Prompt& p) { return bb::IsShop(p.script); });
+        const std::string shown = bb::Describe(prompts);
+        if (promptsChanged(shown)) Log("prompts: %s", shown.c_str());
+
+        // In a shop: the item on the shelf, and what the list menu has selected.
+        if (!scripts.empty()) {
+            const int shop = Global(kShopInUse);
+            const std::array<int, 8> state{shop, ShelfItem(shop), Global(kMenu + 1), Global(kMenu + 7), Global(kMenu + 8), Global(kMenu + 9), Global(kMenu + 10), Global(kMenu + 6)};
+            if (menuChanged(state))
+                Log("shop %d, shelf item %08X, menu f1 %08X f7 %08X f8 %08X f9 %08X f10 %d f6 %08X", state[0], state[1], state[2], state[3], state[4], state[5], state[6], state[7]);
+        }
+
+        // Presses the player makes on Buy or another hint of the shop.
+        std::vector<UINT32> controls;
+        if (menu) controls.push_back(kAccept);
+        for (const bb::Prompt& p : prompts)
+            if (std::find(controls.begin(), controls.end(), p.control) == controls.end()) controls.push_back(p.control);
+        for (const UINT32 control : controls) {
+            if (!JustPressed(control)) continue;
+            cash.Pressed(now);
+            if (control == bb::Joaat("INPUT_SHOP_BUY") || control == bb::Joaat("INPUT_SHOP_SELL")) opener = control;
+            Log("pressed %s", bb::ControlName(control).c_str());
+        }
+
+        const int money = CashNow();
+        if (const auto change = cash.Update(money, now)) {
+            Log("cash %d -> %d cents (%+d), %d ms after a press", change->before, change->after, change->after - change->before, change->sincePress);
+            // Bought somewhere unknown, for example from the catalogue in camp: tell whose prompts are up.
+            if (scripts.empty()) Log("no shop script; all prompts: %s", bb::Describe(all).c_str());
+        }
+
+        // Buying several.
+        const int real = static_cast<int>(now & 0x3FFFFFFF);
+        int steps = g_steps.exchange(0);
+        // The catalogue shows its Buy as Accept in the prompt table. An item from the shelf does too, but is known by its global.
+        // Only the catalogue has prompts for turning pages, so an item it had selected cannot show up in another shop.
+        const auto any = [&](auto test) { return std::any_of(prompts.begin(), prompts.end(), test); };
+        const bool catalogue = !menu && !scripts.empty() && !ShelfItem(Global(kShopInUse)) &&
+            any([](const bb::Prompt& p) { return p.control == kAccept && p.enabled && p.active; }) &&
+            any([](const bb::Prompt& p) { return p.control == bb::Joaat("INPUT_GAME_MENU_TAB_RIGHT"); });
+        const bb::View view = menu ? provisions.Read(money) : provisions.ReadCatalogue(money, catalogue, now);
+        g_cfg.lineY = menu ? g_cfg.listY : g_cfg.catalogueY;
+        if (!scripts.empty()) notice.Update();
+        if (view.item) {
+            const bool usingPad = Pad::InUse();
+            const bb::PadInput input = pad.Read(usingPad, real);
+            if (usingPad && !menu && view.shown && !g_cfg.catalogueZoom) {       // RT raises the amount here, so it must not zoom too
+                for (const int group : {0, 2}) Invoke<void>(0xFE99B66D079CF6BC, group, bb::Joaat("INPUT_INSPECT_ZOOM"), false);     // DISABLE_CONTROL_ACTION
+                g_cfg.lineY += keys::kRow;                              // the game hides its Zoom then, and the line takes its place
+            }
+            steps += input.steps;
+            if (view.item != last.item) amount = 1;                     // an amount is only meant for the item it was set on
+            if (!usingPad) {
+                steps += keys::Clicked();                               // a click on A or D counts as the key
+                if (keys::Hovered()) Invoke<void>(0x7F5858AAB5A58CCE, 11);       // SET_MOUSE_CURSOR_STYLE: the pointing hand
+            }
+            const int price = bb::JustBought(last, view), before = amount;
+            if (amount > 1 && price) {
+                const int gain = view.have - last.have, rest = bb::Rest(amount, gain, price, view);
+                Log("the player bought one and got %d; %d wanted, %d more to buy", gain, amount, rest);
+                const int made = rest ? BuyRest(rest, gain, price, view.item) : 0;
+                if (made) {
+                    messages.Show(bb::Format(Tr(bb::Msg::Bought), made + 1, amount), real, 3000);
+                    notice.Bought(view.item, (made + 1) * gain);
+                } else {
+                    messages.Show(Tr(gain > 0 && !rest ? bb::Msg::NoMore : bb::Msg::NoReaction), real, 3000);
+                }
+                amount = 1;                                             // the next purchase is a single one again
+            } else {
+                const int most = bb::Most(view);
+                if (steps > 0 && amount >= most) messages.Show(Tr(bb::Msg::NoMore), real, 3000);
+                amount = std::clamp(amount + steps, 1, most);
+                if (steps) { pressKey = steps > 0 ? 1 : -1; pressUntil = now + 50; }
+                if (steps && amount != before) sounds.Play(amount > before ? "NAV_RIGHT" : "NAV_LEFT");
+            }
+            if (view.shown) {
+                const int holding = usingPad ? input.holding : keys::Holding();
+                keys::DrawAmount(amount, usingPad, holding ? holding : now < pressUntil ? pressKey : 0);
+            }
+        } else {
+            amount = 1;
+        }
+        messages.Update(real);
+        last = view;
+    }
+}
+
+void OnKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL isUp) {
+    if (isUp) return;       // repeats while the key is held count too, so a large number is quick to set
+    if (static_cast<int>(key) == g_keyMore) ++g_steps;
+    else if (static_cast<int>(key) == g_keyLess) --g_steps;
+}
+
+}  // namespace
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        char path[MAX_PATH];
+        GetModuleFileNameA(module, path, MAX_PATH);
+        g_base = path;
+        g_base.resize(g_base.find_last_of('.'));
+        DisableThreadLibraryCalls(module);
+        scriptRegister(module, ScriptMain);
+        keyboardHandlerRegister(OnKey);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        keyboardHandlerUnregister(OnKey);
+        scriptUnregister(module);
+    }
+    return TRUE;
+}

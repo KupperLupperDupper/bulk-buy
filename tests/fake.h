@@ -1,0 +1,19 @@
+#pragma once
+struct FakeScenario {
+    bool badTable = false;
+    int item = 0;                // 0 an apple, 1 a saddle, 2 the care service, 3 meat of type PROVISION
+    int shop = 9;                // 9 is the stable, 10 the butcher
+    int more = 4;                // presses of D before the player buys one
+    int cash = 5000, room = 50;
+    int add = 1;                 // adding to the satchel: 1 works, 2 arrives some frames later, 0 is refused, -1 says yes but nothing comes
+    bool selling = false;        // the menu was opened with Sell
+    bool staleBack = false;      // Back is still the last event, from the shop before
+    int idleMs = 1200;           // the run ends when the cash has not changed for this long
+    bool catalogue = false;      // the catalogue instead of the list menu
+    bool shelf = false;          // an item from the shelf is held
+    bool special = false;        // an item the game shows in yellow
+    bool controller = false;     // a controller is in use, not the keyboard
+    bool stubborn = false;       // the game shows its own notice even after it was cleared once
+    bool noPages = false;        // a Buy like the catalogue's, but in a shop without pages to turn
+};
+struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom; float lineY; };

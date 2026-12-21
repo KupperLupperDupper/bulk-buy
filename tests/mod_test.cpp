@@ -1,0 +1,103 @@
+// Runs the built BulkBuy.asi against the fake ScriptHook and reads the log it wrote.
+#include <windows.h>
+#include <cstdio>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include "fake.h"
+
+extern "C" __declspec(dllimport) void FakeRun(const FakeScenario*, FakeResult*);
+static int failures;
+static std::string g_text;
+static int g_part, g_parts = 1, g_runs;      // the runs can be shared between processes, each in its own folder
+static bool g_mine;
+
+static void Run(const char* name, const FakeScenario& s, int bought, int buys, const char* line, const char* text, bool checkVersion = false) {
+    g_mine = g_runs++ % g_parts == g_part;
+    if (!g_mine) return;
+    char ini[MAX_PATH], asi[MAX_PATH];
+    GetFullPathNameA("BulkBuy.ini", MAX_PATH, ini, nullptr);
+    GetFullPathNameA("BulkBuy.asi", MAX_PATH, asi, nullptr);
+    WritePrivateProfileStringA("General", "check_version", checkVersion ? "1" : "0", ini);
+    HMODULE mod = LoadLibraryA(asi);
+    FakeResult r{};
+    if (mod) { FakeRun(&s, &r); FreeLibrary(mod); }
+    const bool ok = mod && r.bought == bought && r.buys == buys && r.cash == s.cash - 30 * bought && !r.stray && !strcmp(r.line, line) && !strcmp(r.text, text);
+    printf("%s %-32s bought %d/%d in %d/%d, cash %d, stray %d, line \"%s\", \"%s\"\n", ok ? "ok  " : "FAIL", name, r.bought, bought, r.buys, buys, r.cash, r.stray, r.line, r.text);
+    if (!ok) ++failures;
+    // A purchase in one go replaces the game's notice; anything else leaves it alone.
+    char notice[64] = "";
+    if (r.bought > r.buys) sprintf_s(notice, "%dx Item", r.bought);
+    if (strcmp(r.notice, notice) || r.cleared != (*notice ? (s.stubborn ? 2 : 1) : 0) || r.posted != r.cleared) {
+        printf("FAIL   notice \"%s\", wanted \"%s\", cleared %d, posted %d\n", r.notice, notice, r.cleared, r.posted);
+        ++failures;
+    }
+    if ((r.noZoom > 0) != (s.controller && s.catalogue)) {
+        printf("FAIL   zoom turned off %d times\n", r.noZoom);
+        ++failures;
+    }
+    // Above Buy in the list menu, above Zoom in the catalogue, and in Zoom's place on a controller.
+    const float row = !s.catalogue ? 922.0f : s.controller ? 777.0f : 728.0f;
+    if (*r.line && std::abs(r.lineY * 1080 + 10 - row) > 12) {
+        printf("FAIL   the line's text starts at %.0f, wanted around %.0f\n", r.lineY * 1080, row - 10);
+        ++failures;
+    }
+    std::stringstream log;
+    log << std::ifstream("BulkBuy.log").rdbuf();
+    g_text = log.str();
+}
+static void Has(const char* text, bool wanted = true) {
+    if (!g_mine) return;
+    const bool ok = (g_text.find(text) != std::string::npos) == wanted;
+    printf("%s %s \"%s\"\n", ok ? "ok  " : "FAIL", wanted ? "log has" : "log lacks", text);
+    if (!ok) ++failures;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 3) { g_part = atoi(argv[1]); g_parts = atoi(argv[2]); }
+    FakeScenario s;
+    Run("5 apples in one go", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    Has("shop scripts: shop_horse_shop_sp");
+    Has("shop_horse_shop_sp:INPUT_GAME_MENU_OPTION/p3/off");
+    Has("INPUT_CONTEXT_X", false);
+    Has("list menu open");
+    Has("pressed INPUT_GAME_MENU_ACCEPT");
+    Has("cash 5000 -> 4970 cents (-30)");
+    Has("price 30, have 7 of 57");
+    Has("one purchase of 4 more: 4 arrived, paid 120");
+    s = {}; s.add = 2; Run("they arrive a little later", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.add = -1; s.idleMs = 3600; Run("yes, but nothing arrives", s, 1, 1, "Amount: 5", "Stopped: the game did not react");
+    s = {}; s.more = 0; Run("amount left at 1", s, 1, 1, "Amount: 1", "");
+    s = {}; s.cash = 100; s.more = 9; Run("money for 3, asked for 10", s, 3, 1, "Amount: 3", "Bought 3 of 3");
+    s = {}; s.room = 4; s.more = 9; Run("room for 4, asked for 10", s, 4, 1, "Amount: 4", "Bought 4 of 4");
+    s = {}; s.shop = 10; s.item = 3; Run("meat at the butcher", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.shop = 10; s.staleBack = true; Run("salted meat after another shop", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.shop = 10; s.selling = true; Run("selling at the butcher is left alone", s, 1, 1, "", "");
+    s = {}; s.item = 3; Run("other goods in the stable", s, 1, 1, "", "");
+    Has("left alone");
+    s = {}; s.item = 1; Run("a saddle is left alone", s, 1, 1, "", "");
+    s = {}; s.item = 2; Run("the care service is left alone", s, 1, 1, "", "");
+    s = {}; s.shop = 3; Run("another shop is left alone", s, 1, 1, "", "");
+    s = {}; s.special = true; Run("an item shown in yellow", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.controller = true; Run("a controller in the stable", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.controller = true; s.catalogue = true; s.shop = 3; Run("a controller in the catalogue: no zoom", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.stubborn = true; Run("the game shows its notice anyway", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.catalogue = true; s.shop = 3; Run("the catalogue", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.catalogue = true; s.shop = 3; s.cash = 100; s.more = 9; Run("the catalogue: money for 3 of 10", s, 3, 1, "Amount: 10", "Bought 3 of 10");
+    s = {}; s.catalogue = true; s.shop = 3; s.room = 4; s.more = 9; Run("the catalogue: room for 4", s, 4, 1, "Amount: 4", "Bought 4 of 4");
+    s = {}; s.catalogue = true; s.shop = 3; s.item = 1; Run("the catalogue: not everything", s, 1, 1, "", "");
+    s = {}; s.catalogue = true; s.shop = 3; s.shelf = true; Run("an item from the shelf", s, 1, 1, "", "");
+    s = {}; s.catalogue = true; s.shop = 3; s.cash = 50; s.more = 9; Run("the catalogue: money for only one", s, 1, 1, "Amount: 10", "No money or room for more");
+    s = {}; s.catalogue = true; s.shop = 3; s.noPages = true; Run("a shop without pages", s, 1, 1, "", "");
+    s = {}; s.add = 0; Run("the game refuses the rest", s, 1, 1, "Amount: 5", "Stopped: the game did not react");
+    Has("the game refused 4 more");
+    s = {}; s.badTable = true; Run("unexpected prompt table", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    Has("unexpected, prompts are not read");
+    s = {}; Run("another game version", s, 1, 1, "", "", true);
+    Has("OFF: built for");
+    printf(failures ? "%d FAILED\n" : "mod test: all passed\n", failures);
+    return failures != 0;
+}
