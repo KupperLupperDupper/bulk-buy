@@ -95,6 +95,7 @@ You can choose the buttons yourself, on the keyboard, the mouse and the controll
 | 🎮 **Click the sticks** (LS / RS) | `pad_less=LS` `pad_more=RS` | RT is then free to zoom in the catalogue, as in the game without the mod. |
 
 - **Controller names:** `LT`, `RT`, `LB`, `RB`, `LS`, `RS`, `A`, `B`, `X`, `Y`, or PlayStation's `L2`, `R2`, `L1`, `R1`, `L3`, `R3`, `CROSS`, `CIRCLE`, `SQUARE`, `TRIANGLE`. A, B, X, Y, LB, RB and the d-pad already do something in the shops, and they keep doing it, so they are best left alone.
+- **Bigger steps:** hold <kbd>Shift</kbd> and press the same key, and the amount changes by 10: 5 becomes 15. Set `shift_step` to another number, such as 100, for bigger steps. It also works with the mouse, but not with a controller.
 - **Other keys:** find the number in [Windows' list of key codes](https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes) and write it as a decimal number: 0x6B is 107. The line shows the name of any key you choose, such as Enter or Num +; a key without a name shows its number. The left and right mouse buttons cannot be used. Avoid keys the shop already uses, such as W, S, Q, E, F, Space and Enter.
 - Clicking the two buttons on the screen with the left mouse button always works, whatever keys you choose.
 
@@ -105,6 +106,7 @@ Everything is set in `BulkBuy.ini`.
 | Setting | What it does |
 |---|---|
 | `less_key`, `more_key` | The keys: see [Change the buttons](#-change-the-buttons) |
+| `shift_step=10` | How much one press changes the amount with Shift held |
 | `pad_less=LT`, `pad_more=RT` | The controller buttons: see [Change the buttons](#-change-the-buttons) |
 | `catalogue_pad_zoom=0` | `1` lets RT zoom in the catalogue too |
 | `pad_buttons=0` | `1` shows PlayStation buttons |

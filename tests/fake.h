@@ -16,6 +16,8 @@ struct FakeScenario {
     bool sticks = false;         // the ini says pad_less=LS and pad_more=RS
     bool noIcons = false;        // the game's icon dictionary does not load
     bool stubborn = false;       // the game shows its own notice even after it was cleared once
+    bool shift = false;          // Shift is held while D is pressed
+    const char* shiftStep = "10";
     bool noPages = false;        // a Buy like the catalogue's, but in a shop without pages to turn
 };
 struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom, icons, letters; float lineY; };

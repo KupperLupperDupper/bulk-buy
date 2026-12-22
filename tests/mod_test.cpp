@@ -9,8 +9,32 @@
 #include <string>
 #include "fake.h"
 
+#pragma comment(lib, "user32.lib")
+
 extern "C" __declspec(dllimport) void FakeRun(const FakeScenario*, FakeResult*);
 static int failures;
+
+// The mod asks Windows whether Shift is held. The test answers in its place, through the mod's import table.
+static bool g_shift;
+static SHORT WINAPI FakeKeyState(int key) { return key == VK_SHIFT ? static_cast<SHORT>(g_shift ? 0x8000 : 0) : GetAsyncKeyState(key); }
+static bool FakeShift(HMODULE mod, bool held) {
+    g_shift = held;
+    auto* base = reinterpret_cast<BYTE*>(mod);
+    const auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    auto* import = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+    const auto real = reinterpret_cast<ULONGLONG>(GetProcAddress(GetModuleHandleA("user32.dll"), "GetAsyncKeyState"));
+    for (; import->Name; ++import)
+        for (auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + import->FirstThunk); thunk->u1.Function; ++thunk) {
+            DWORD old;
+            if (thunk->u1.Function != real || !VirtualProtect(thunk, sizeof(*thunk), PAGE_READWRITE, &old)) continue;
+            thunk->u1.Function = reinterpret_cast<ULONGLONG>(&FakeKeyState);
+            VirtualProtect(thunk, sizeof(*thunk), old, &old);
+            return true;
+        }
+    printf("FAIL the mod does not ask for Shift\n");
+    ++failures;
+    return false;
+}
 static std::string g_text;
 static int g_part, g_parts = 1, g_runs;      // the runs can be shared between processes, each in its own folder
 static bool g_mine;
@@ -22,11 +46,13 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
     GetFullPathNameA("BulkBuy.ini", MAX_PATH, ini, nullptr);
     GetFullPathNameA("BulkBuy.asi", MAX_PATH, asi, nullptr);
     WritePrivateProfileStringA("General", "check_version", checkVersion ? "1" : "0", ini);
+    WritePrivateProfileStringA("General", "shift_step", s.shiftStep, ini);
     WritePrivateProfileStringA("General", "pad_less", s.sticks ? "LS" : "LT", ini);
     WritePrivateProfileStringA("General", "pad_more", s.sticks ? "RS" : "RT", ini);
     HMODULE mod = LoadLibraryA(asi);
     FakeResult r{};
-    if (mod) { FakeRun(&s, &r); FreeLibrary(mod); }
+    if (mod && FakeShift(mod, s.shift)) { FakeRun(&s, &r); }
+    if (mod) FreeLibrary(mod);
     const bool ok = mod && r.bought == bought && r.buys == buys && r.cash == s.cash - 30 * bought && !r.stray && !strcmp(r.line, line) && !strcmp(r.text, text);
     printf("%s %-32s bought %d/%d in %d/%d, cash %d, stray %d, line \"%s\", \"%s\"\n", ok ? "ok  " : "FAIL", name, r.bought, bought, r.buys, buys, r.cash, r.stray, r.line, r.text);
     if (!ok) ++failures;
@@ -93,6 +119,10 @@ int main(int argc, char** argv) {
     s = {}; s.controller = true; s.noIcons = true; Run("a controller, no game icons", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.controller = true; s.catalogue = true; s.shop = 3; Run("a controller in the catalogue: no zoom", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.controller = true; s.catalogue = true; s.shop = 3; s.sticks = true; Run("the sticks in the catalogue: RT zooms", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.shift = true; s.more = 2; s.cash = 50000; Run("two presses with Shift", s, 21, 1, "Amount: 21", "Bought 21 of 21");
+    s = {}; s.shift = true; s.more = 3; s.room = 25; Run("Shift stops at the room", s, 25, 1, "Amount: 25", "Bought 25 of 25");
+    s = {}; s.shift = true; s.shiftStep = "100"; s.more = 5; s.cash = 100000; s.room = 900; Run("500 with shift_step=100", s, 501, 1, "Amount: 501", "Bought 501 of 501");
+    s = {}; s.shift = true; s.more = 2; s.catalogue = true; s.shop = 3; Run("Shift in the catalogue", s, 21, 1, "Amount: 21", "Bought 21 of 21");
     s = {}; s.stubborn = true; Run("the game shows its notice anyway", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.catalogue = true; s.shop = 3; Run("the catalogue", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.catalogue = true; s.shop = 3; s.cash = 100; s.more = 9; Run("the catalogue: money for 3 of 10", s, 3, 1, "Amount: 10", "Bought 3 of 10");

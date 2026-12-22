@@ -40,7 +40,7 @@ constexpr UINT32 kAccept = bb::Joaat("INPUT_GAME_MENU_ACCEPT");
 constexpr int kMostLines = 20000;
 
 std::string g_base;                  // path without extension, next to the .asi
-std::atomic<int> g_steps{0};         // presses of the amount keys since the last frame: up minus down
+std::atomic<int> g_steps{0};         // how far the amount keys went since the last frame: up minus down
 int g_keyLess = 'A', g_keyMore = 'D';
 
 struct Config {
@@ -55,6 +55,7 @@ struct Config {
     char keyFont[32] = "gamername";
     bb::PadChoice pad;                       // the controller buttons that change the amount
     int language = -1;                       // -1 follows the game
+    int shiftStep = 10;                      // how far an amount key goes with Shift held
 } g_cfg;
 bb::Screen g_screen;
 HWND g_window;                       // the game's window, for the mouse
@@ -76,6 +77,13 @@ void Log(const char* format, ...) {
     fflush(g_log);
 }
 
+// How far one press of an amount key goes: one, or shift_step with Shift held, unless Shift is an amount key itself.
+// Asked from Windows, so letting go of Shift is never missed.
+int Step() {
+    const bool shift = g_keyLess != VK_SHIFT && g_keyMore != VK_SHIFT && (GetAsyncKeyState(VK_SHIFT) & 0x8000);
+    return shift ? g_cfg.shiftStep : 1;
+}
+
 int Int(const char* key, int fallback) {
     return static_cast<int>(GetPrivateProfileIntA("General", key, fallback, (g_base + ".ini").c_str()));
 }
@@ -84,6 +92,7 @@ int Int(const char* key, int fallback) {
 void LoadConfig() {
     g_keyLess = keynames::Usable(Int("less_key", 'A'), 'A');
     g_keyMore = keynames::Usable(Int("more_key", 'D'), 'D');
+    g_cfg.shiftStep = std::clamp(Int("shift_step", 10), 1, 10000);
     char less[16], more[16];
     const std::string ini = g_base + ".ini";
     GetPrivateProfileStringA("General", "pad_less", "LT", less, sizeof(less), ini.c_str());
@@ -350,7 +359,7 @@ void ScriptMain() {
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
     LoadConfig();
-    Log("Bulk Buy 0.5.0, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log("Bulk Buy 0.6.0, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
         bb::kPadButtons[g_cfg.pad.less].name, bb::kPadButtons[g_cfg.pad.more].name);
     if (GetPrivateProfileIntA("General", "check_version", 1, (g_base + ".ini").c_str()) && version != "1.0.1491.50") {
         Log("OFF: built for 1.0.1491.50. The places it reads may have moved.");
@@ -453,10 +462,10 @@ void ScriptMain() {
                 for (const int group : {0, 2}) Invoke<void>(0xFE99B66D079CF6BC, group, bb::Joaat("INPUT_INSPECT_ZOOM"), false);     // DISABLE_CONTROL_ACTION
                 g_cfg.lineY += keys::kRow;                              // the game hides its Zoom then, and the line takes its place
             }
-            steps += input.steps + mouseMore.Presses(g_keyMore) - mouseLess.Presses(g_keyLess);
+            steps += input.steps + (mouseMore.Presses(g_keyMore) - mouseLess.Presses(g_keyLess)) * Step();
             if (view.item != last.item) amount = 1;                     // an amount is only meant for the item it was set on
             if (!usingPad) {
-                steps += keys::Clicked();                               // a click on A or D counts as the key
+                steps += keys::Clicked() * Step();                      // a click on A or D counts as the key
                 if (keys::Hovered()) Invoke<void>(0x7F5858AAB5A58CCE, 11);       // SET_MOUSE_CURSOR_STYLE: the pointing hand
             }
             const int price = bb::JustBought(last, view), before = amount;
@@ -492,8 +501,8 @@ void ScriptMain() {
 
 void OnKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL isUp) {
     if (isUp) return;       // repeats while the key is held count too, so a large number is quick to set
-    if (static_cast<int>(key) == g_keyMore) ++g_steps;
-    else if (static_cast<int>(key) == g_keyLess) --g_steps;
+    if (static_cast<int>(key) == g_keyMore) g_steps += Step();
+    else if (static_cast<int>(key) == g_keyLess) g_steps -= Step();
 }
 
 }  // namespace

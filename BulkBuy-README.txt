@@ -13,6 +13,10 @@ KEYBOARD AND MOUSE: less_key and more_key
   Side buttons of a mouse   less_key=5      more_key=6      shown as M4 and M5; some of the
                                                             game's menus use them for back and forward
 
+  BIGGER STEPS: hold Shift and press the same key, and the amount changes by 10.
+  Set shift_step to another number, such as 100, for bigger steps. It also works with
+  the mouse, but not with a controller.
+
   Other keys: find the number here and write it as a decimal number (0x6B is 107):
   https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes
   The line shows the name of any key you choose; a key without a name shows its number.
