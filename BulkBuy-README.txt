@@ -10,8 +10,8 @@ KEYBOARD AND MOUSE: less_key and more_key
   A / D (as it comes)       less_key=65     more_key=68
   Numpad - / +              less_key=109    more_key=107    the game does not use them
   Comma / period            less_key=188    more_key=190    the game does not use them
-  Side buttons of a mouse   less_key=5      more_key=6      shown as M4 and M5; some of the
-                                                            game's menus use them for back and forward
+  Side buttons of a mouse   less_key=5      more_key=6      some of the game's menus use them
+                                                            for back and forward
 
   BIGGER STEPS: hold Shift and press the same key, and the amount changes by 10.
   Set shift_step to another number, such as 100, for bigger steps. It also works with

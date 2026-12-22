@@ -46,6 +46,8 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
     GetFullPathNameA("BulkBuy.ini", MAX_PATH, ini, nullptr);
     GetFullPathNameA("BulkBuy.asi", MAX_PATH, asi, nullptr);
     WritePrivateProfileStringA("General", "check_version", checkVersion ? "1" : "0", ini);
+    WritePrivateProfileStringA("General", "less_key", s.mouse ? "5" : "65", ini);
+    WritePrivateProfileStringA("General", "more_key", s.mouse ? "6" : "68", ini);
     WritePrivateProfileStringA("General", "shift_step", s.shiftStep, ini);
     WritePrivateProfileStringA("General", "pad_less", s.sticks ? "LS" : "LT", ini);
     WritePrivateProfileStringA("General", "pad_more", s.sticks ? "RS" : "RT", ini);
@@ -67,8 +69,8 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
         printf("FAIL   zoom turned off %d times\n", r.noZoom);
         ++failures;
     }
-    // On a controller the game's own icons, or drawn ones when they cannot be loaded.
-    if ((r.icons > 0) != (s.controller && !s.noIcons) || (r.letters > 0) != s.noIcons) {
+    // On a controller and for a mouse the game's own icons, or drawn ones when they cannot be loaded.
+    if ((r.icons > 0) != ((s.controller || s.mouse) && !s.noIcons) || (r.letters > 0) != s.noIcons) {
         printf("FAIL   %d icons, %d letters\n", r.icons, r.letters);
         ++failures;
     }
@@ -119,6 +121,9 @@ int main(int argc, char** argv) {
     s = {}; s.controller = true; s.noIcons = true; Run("a controller, no game icons", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.controller = true; s.catalogue = true; s.shop = 3; Run("a controller in the catalogue: no zoom", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.controller = true; s.catalogue = true; s.shop = 3; s.sticks = true; Run("the sticks in the catalogue: RT zooms", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.mouse = true; Run("the side buttons of a mouse", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.mouse = true; s.catalogue = true; s.shop = 3; Run("a mouse in the catalogue", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.mouse = true; s.noIcons = true; Run("a mouse, no game icons", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.shift = true; s.more = 2; s.cash = 50000; Run("two presses with Shift", s, 21, 1, "Amount: 21", "Bought 21 of 21");
     s = {}; s.shift = true; s.more = 3; s.room = 25; Run("Shift stops at the room", s, 25, 1, "Amount: 25", "Bought 25 of 25");
     s = {}; s.shift = true; s.shiftStep = "100"; s.more = 5; s.cash = 100000; s.room = 900; Run("500 with shift_step=100", s, 501, 1, "Amount: 501", "Bought 501 of 501");

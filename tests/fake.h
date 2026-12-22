@@ -15,6 +15,7 @@ struct FakeScenario {
     bool controller = false;     // a controller is in use, not the keyboard
     bool sticks = false;         // the ini says pad_less=LS and pad_more=RS
     bool noIcons = false;        // the game's icon dictionary does not load
+    bool mouse = false;                     // the amount keys are the side buttons of a mouse
     bool stubborn = false;       // the game shows its own notice even after it was cleared once
     bool shift = false;          // Shift is held while D is pressed
     const char* shiftStep = "10";

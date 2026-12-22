@@ -90,7 +90,7 @@ You can choose the buttons yourself, on the keyboard, the mouse and the controll
 | ⌨️ **A / D** (as it comes) | `less_key=65` `more_key=68` | |
 | ⌨️ **Numpad - / +** | `less_key=109` `more_key=107` | The game does not use them |
 | ⌨️ **Comma / period** | `less_key=188` `more_key=190` | The game does not use them |
-| 🖱️ **Side buttons** of the mouse | `less_key=5` `more_key=6` | Shown as M4 and M5. Some of the game's menus use them for back and forward |
+| 🖱️ **Side buttons** of the mouse | `less_key=5` `more_key=6` | Shown with the game's own mouse icons. Some of the game's menus use them for back and forward |
 | 🎮 **LT / RT** (as it comes) | `pad_less=LT` `pad_more=RT` | |
 | 🎮 **Click the sticks** (LS / RS) | `pad_less=LS` `pad_more=RS` | RT is then free to zoom in the catalogue, as in the game without the mod. |
 

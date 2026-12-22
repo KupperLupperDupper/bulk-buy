@@ -19,7 +19,7 @@ inline int Usable(int key, int fallback) {
 inline std::string Name(int key) {
     struct Named { int key; const char* name; };
     constexpr Named named[] = {
-        {VK_MBUTTON, "M3"}, {VK_XBUTTON1, "M4"}, {VK_XBUTTON2, "M5"},       // the wheel and the side buttons of a mouse
+        {VK_MBUTTON, "M3"}, {VK_XBUTTON1, "M4"}, {VK_XBUTTON2, "M5"},       // a mouse: only shown when the game's icons cannot be loaded
         {VK_BACK, "Back"}, {VK_TAB, "Tab"}, {VK_RETURN, "Enter"}, {VK_SHIFT, "Shift"}, {VK_CONTROL, "Ctrl"}, {VK_MENU, "Alt"},
         {VK_PAUSE, "Pause"}, {VK_CAPITAL, "Caps"}, {VK_ESCAPE, "Esc"}, {VK_SPACE, "Space"}, {VK_PRIOR, "PgUp"}, {VK_NEXT, "PgDn"},
         {VK_END, "End"}, {VK_HOME, "Home"}, {VK_LEFT, "Left"}, {VK_UP, "Up"}, {VK_RIGHT, "Right"}, {VK_DOWN, "Down"},

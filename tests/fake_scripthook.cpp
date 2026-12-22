@@ -53,7 +53,7 @@ void Step() {
         globals[kMenu + 1] = sc.staleBack ? 0x4C999AAD : 0x8BD516E0;
         if (!sc.catalogue) { globals[kMenu + 9] = Item(); globals[kMenu + 10] = kEntry; }
     }
-    if (frame == 20) for (int i = 0; i < sc.more; ++i) Key('D');
+    if (frame == 20) for (int i = 0; i < sc.more; ++i) Key(sc.mouse ? VK_XBUTTON2 : 'D');
     if (frame == 30) { playerBuys = true; Buy(); }
 }
 DWORD WINAPI Thread(void*) { scriptMain(); return 0; }
@@ -123,6 +123,7 @@ API PUINT64 nativeCall() {
     case 0x54D6900929CCF162: result = asked && !sc.noIcons; break;              // HAS_STREAMED_TEXTURE_DICT_LOADED
     case 0xC9884ECADE94CB34: {                                                  // DRAW_SPRITE
         const std::string dict = reinterpret_cast<const char*>(args[0]), icon = reinterpret_cast<const char*>(args[1]);
+        if (sc.mouse && !sc.noIcons && dict == "gamepad_icons_pc" && args.size() == 12 && (icon == "button_103_img" || icon == "button_104_img")) { ++res.icons; break; }
         if (!sc.controller || sc.noIcons || dict != "gamepad_icons_pc" || args.size() != 12 || (icon != (sc.sticks ? "button_16_img" : "button_35_img") && icon != (sc.sticks ? "button_25_img" : "button_37_img"))) ++res.stray;
         ++res.icons;
         break;
@@ -175,7 +176,7 @@ API PUINT64 nativeCall() {
             strncpy_s(res.line, shown.c_str(), _TRUNCATE);
             std::memcpy(&res.lineY, &args[2], 4);
         }
-        else if (shown == "LT" || shown == "RT") ++res.letters;
+        else if (shown == "LT" || shown == "RT" || (sc.noIcons && (shown == "M4" || shown == "M5"))) ++res.letters;
         break;
     }
     default: ++res.stray;
