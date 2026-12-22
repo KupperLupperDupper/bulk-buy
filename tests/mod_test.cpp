@@ -22,6 +22,8 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
     GetFullPathNameA("BulkBuy.ini", MAX_PATH, ini, nullptr);
     GetFullPathNameA("BulkBuy.asi", MAX_PATH, asi, nullptr);
     WritePrivateProfileStringA("General", "check_version", checkVersion ? "1" : "0", ini);
+    WritePrivateProfileStringA("General", "pad_less", s.sticks ? "LS" : "LT", ini);
+    WritePrivateProfileStringA("General", "pad_more", s.sticks ? "RS" : "RT", ini);
     HMODULE mod = LoadLibraryA(asi);
     FakeResult r{};
     if (mod) { FakeRun(&s, &r); FreeLibrary(mod); }
@@ -35,12 +37,17 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
         printf("FAIL   notice \"%s\", wanted \"%s\", cleared %d, posted %d\n", r.notice, notice, r.cleared, r.posted);
         ++failures;
     }
-    if ((r.noZoom > 0) != (s.controller && s.catalogue)) {
+    if ((r.noZoom > 0) != (s.controller && s.catalogue && !s.sticks)) {
         printf("FAIL   zoom turned off %d times\n", r.noZoom);
         ++failures;
     }
-    // Above Buy in the list menu, above Zoom in the catalogue, and in Zoom's place on a controller.
-    const float row = !s.catalogue ? 922.0f : s.controller ? 777.0f : 728.0f;
+    // On a controller the game's own icons, or drawn ones when they cannot be loaded.
+    if ((r.icons > 0) != (s.controller && !s.noIcons) || (r.letters > 0) != s.noIcons) {
+        printf("FAIL   %d icons, %d letters\n", r.icons, r.letters);
+        ++failures;
+    }
+    // Above Buy in the list menu, above Zoom in the catalogue, and in Zoom's place on a controller where RT changes the amount.
+    const float row = !s.catalogue ? 922.0f : s.controller && !s.sticks ? 777.0f : 728.0f;
     if (*r.line && std::abs(r.lineY * 1080 + 10 - row) > 12) {
         printf("FAIL   the line's text starts at %.0f, wanted around %.0f\n", r.lineY * 1080, row - 10);
         ++failures;
@@ -83,7 +90,9 @@ int main(int argc, char** argv) {
     s = {}; s.shop = 3; Run("another shop is left alone", s, 1, 1, "", "");
     s = {}; s.special = true; Run("an item shown in yellow", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.controller = true; Run("a controller in the stable", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.controller = true; s.noIcons = true; Run("a controller, no game icons", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.controller = true; s.catalogue = true; s.shop = 3; Run("a controller in the catalogue: no zoom", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.controller = true; s.catalogue = true; s.shop = 3; s.sticks = true; Run("the sticks in the catalogue: RT zooms", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.stubborn = true; Run("the game shows its notice anyway", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.catalogue = true; s.shop = 3; Run("the catalogue", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.catalogue = true; s.shop = 3; s.cash = 100; s.more = 9; Run("the catalogue: money for 3 of 10", s, 3, 1, "Amount: 10", "Bought 3 of 10");

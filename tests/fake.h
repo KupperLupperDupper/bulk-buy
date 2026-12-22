@@ -13,7 +13,9 @@ struct FakeScenario {
     bool shelf = false;          // an item from the shelf is held
     bool special = false;        // an item the game shows in yellow
     bool controller = false;     // a controller is in use, not the keyboard
+    bool sticks = false;         // the ini says pad_less=LS and pad_more=RS
+    bool noIcons = false;        // the game's icon dictionary does not load
     bool stubborn = false;       // the game shows its own notice even after it was cleared once
     bool noPages = false;        // a Buy like the catalogue's, but in a shop without pages to turn
 };
-struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom; float lineY; };
+struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom, icons, letters; float lineY; };

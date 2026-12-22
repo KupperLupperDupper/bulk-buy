@@ -4,6 +4,7 @@
 // and never presses anything for the player.
 // It also writes what the shops do to BulkBuy.log.
 #include "buy.h"
+#include "keynames.h"
 #include "lang.h"
 #include "pad.h"
 #include "screen.h"
@@ -52,6 +53,7 @@ struct Config {
     int keySize = 17, textSize = 27;
     float keyDrop = 1, textDrop = 2;
     char keyFont[32] = "gamername";
+    bb::PadChoice pad;                       // the controller buttons that change the amount
     int language = -1;                       // -1 follows the game
 } g_cfg;
 bb::Screen g_screen;
@@ -80,8 +82,13 @@ int Int(const char* key, int fallback) {
 
 // Read again twice a second while the line is shown, so the looks can be changed without a restart.
 void LoadConfig() {
-    g_keyLess = Int("less_key", 'A');
-    g_keyMore = Int("more_key", 'D');
+    g_keyLess = keynames::Usable(Int("less_key", 'A'), 'A');
+    g_keyMore = keynames::Usable(Int("more_key", 'D'), 'D');
+    char less[16], more[16];
+    const std::string ini = g_base + ".ini";
+    GetPrivateProfileStringA("General", "pad_less", "LT", less, sizeof(less), ini.c_str());
+    GetPrivateProfileStringA("General", "pad_more", "RT", more, sizeof(more), ini.c_str());
+    g_cfg.pad = bb::ChoosePad(less, more, "B");
     g_cfg.listY = static_cast<float>(Int("line_y", 922));
     g_cfg.catalogueY = static_cast<float>(Int("catalogue_line_y", 728));
     g_cfg.catalogueZoom = Int("catalogue_pad_zoom", 0) != 0;
@@ -342,7 +349,9 @@ int ShelfItem(int shop) {
 void ScriptMain() {
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
-    Log("Bulk Buy 0.4.0, game %s", version.c_str());
+    LoadConfig();
+    Log("Bulk Buy 0.5.0, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
+        bb::kPadButtons[g_cfg.pad.less].name, bb::kPadButtons[g_cfg.pad.more].name);
     if (GetPrivateProfileIntA("General", "check_version", 1, (g_base + ".ini").c_str()) && version != "1.0.1491.50") {
         Log("OFF: built for 1.0.1491.50. The places it reads may have moved.");
         while (true) scriptWait(1000);      // a script's main must never return to ScriptHook
@@ -360,12 +369,12 @@ void ScriptMain() {
     ULONGLONG nextCheck = 0;
     bool tableOk = false;
 
-    LoadConfig();
     Provisions provisions;
     Messages messages;
     Notice notice;
     Pad pad;
     keys::Sounds sounds;
+    keys::MouseButton mouseLess, mouseMore;
     bb::View last;                              // the frame before
     int amount = 1, pressKey = 0;               // the amount key last pressed, shown pressed until pressUntil
     ULONGLONG pressUntil = 0;
@@ -440,11 +449,11 @@ void ScriptMain() {
         if (view.item) {
             const bool usingPad = Pad::InUse();
             const bb::PadInput input = pad.Read(usingPad, real);
-            if (usingPad && !menu && view.shown && !g_cfg.catalogueZoom) {       // RT raises the amount here, so it must not zoom too
+            if (usingPad && !menu && view.shown && !g_cfg.catalogueZoom && g_cfg.pad.Uses(bb::kRT)) {       // RT changes the amount here, so it must not zoom too
                 for (const int group : {0, 2}) Invoke<void>(0xFE99B66D079CF6BC, group, bb::Joaat("INPUT_INSPECT_ZOOM"), false);     // DISABLE_CONTROL_ACTION
                 g_cfg.lineY += keys::kRow;                              // the game hides its Zoom then, and the line takes its place
             }
-            steps += input.steps;
+            steps += input.steps + mouseMore.Presses(g_keyMore) - mouseLess.Presses(g_keyLess);
             if (view.item != last.item) amount = 1;                     // an amount is only meant for the item it was set on
             if (!usingPad) {
                 steps += keys::Clicked();                               // a click on A or D counts as the key

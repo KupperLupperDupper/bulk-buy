@@ -23,6 +23,7 @@ FakeScenario sc;
 FakeResult res;
 int frame, have, late, lateAt, boughtAt;
 bool playerBuys;
+bool asked;                              // for the icon dictionary
 
 void Prompt(int i, int priority, int flags, const char* control, int thread) {
     const int entry = 1945188 + 1 + i * 18;
@@ -117,6 +118,15 @@ API PUINT64 nativeCall() {
     case 0xCE5D0FFE83939AF1: if (text(2) != "HUD_SHOP_SOUNDSET") ++res.stray; break;
     case 0x84848E1C0FC67DBB: result = 1; break;
     case 0x353FC880830B88FA: case 0x3210BCB36AF7621B: case 0x7F5858AAB5A58CCE: case 0x11E65974A982637C: break;
+    case 0x7332461FC59EB7EC: result = 1; break;                                 // DOES_STREAMED_TEXTURE_DICT_EXIST
+    case 0xC1BA29DF5631B0F8: asked = true; break;                               // REQUEST_STREAMED_TEXTURE_DICT
+    case 0x54D6900929CCF162: result = asked && !sc.noIcons; break;              // HAS_STREAMED_TEXTURE_DICT_LOADED
+    case 0xC9884ECADE94CB34: {                                                  // DRAW_SPRITE
+        const std::string dict = reinterpret_cast<const char*>(args[0]), icon = reinterpret_cast<const char*>(args[1]);
+        if (!sc.controller || sc.noIcons || dict != "gamepad_icons_pc" || args.size() != 12 || (icon != (sc.sticks ? "button_16_img" : "button_35_img") && icon != (sc.sticks ? "button_25_img" : "button_37_img"))) ++res.stray;
+        ++res.icons;
+        break;
+    }
     case 0x405224591DF02025: case 0x16FA5CE47F184F1E: break;                    // boxes and the text colour
     case 0xC17F69E1418CD11F:                                                   // the notice on the screen
         if (args[0] != 7) ++res.stray;
@@ -165,6 +175,7 @@ API PUINT64 nativeCall() {
             strncpy_s(res.line, shown.c_str(), _TRUNCATE);
             std::memcpy(&res.lineY, &args[2], 4);
         }
+        else if (shown == "LT" || shown == "RT") ++res.letters;
         break;
     }
     default: ++res.stray;
@@ -190,6 +201,7 @@ extern "C" API void FakeRun(const FakeScenario* scenario, FakeResult* out) {
     have = 7;
     late = lateAt = boughtAt = 0;
     playerBuys = false;
+    asked = false;
     globals.clear();
     before.clear();
     globals[1945188] = sc.badTable ? 3 : 49;

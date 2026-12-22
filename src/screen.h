@@ -22,12 +22,13 @@ struct Screen {
 
 // Which key of the amount line is at a place in pixels: -1 for the left one (fewer), 1 for the right one (more), 0 for none.
 // The line ends at lineRight and is centred on lineY, both in 1920x1080 pixels. A little room around each key counts.
-inline int AmountKeyAt(const Screen& s, float x, float y, float lineRight, float lineY) {
-    const float more = lineRight - kKeySize / 2, less = more - kKeyDistance, half = s.Px(kKeySize / 2 + 2);
-    auto near = [half](float a, float b) { return a - b <= half && b - a <= half; };
-    if (!near(y, s.Y(lineY))) return 0;
-    if (near(x, s.X(more))) return 1;
-    if (near(x, s.X(less))) return -1;
+// lessWidth and moreWidth are for keys with a word on them, such as Enter.
+inline int AmountKeyAt(const Screen& s, float x, float y, float lineRight, float lineY, float lessWidth = kKeySize, float moreWidth = kKeySize) {
+    const float more = lineRight - moreWidth / 2, less = lineRight - moreWidth - (kKeyDistance - kKeySize) - lessWidth / 2;
+    auto within = [&s](float a, float b, float size) { const float half = s.Px(size / 2 + 2); return a - b <= half && b - a <= half; };
+    if (!within(y, s.Y(lineY), kKeySize)) return 0;
+    if (within(x, s.X(more), moreWidth)) return 1;
+    if (within(x, s.X(less), lessWidth)) return -1;
     return 0;
 }
 

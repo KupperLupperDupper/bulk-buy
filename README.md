@@ -49,7 +49,9 @@ You never pay for more than you get. If the money does not reach, you get as man
 |---|:---:|:---:|:---:|
 | **Fewer / more** | A / D, or click A / D with the mouse | LT / RT | L2 / R2 |
 
-In the catalogue RT normally zooms. While the amount is shown, RT only changes the amount; set `catalogue_pad_zoom=1` to have both. A PlayStation controller needs Steam Input, so that Windows sees it as an Xbox controller.
+> **Note: the catalogue's zoom is off by default on a controller.** RT is the game's own zoom button there, so while the amount is shown, the mod turns the zoom off and RT only changes the amount. To get the zoom back, [choose other buttons](#-change-the-buttons), for example LS and RS, or set `catalogue_pad_zoom=1` to have both on RT. Zoom is not touched anywhere else, or with keyboard and mouse.
+
+ A PlayStation controller needs Steam Input, so that Windows sees it as an Xbox controller.
 
 ## ✦ What it changes in your game
 
@@ -73,7 +75,28 @@ It does not hook the game's code, write to its script memory, press keys for you
 2. Download the zip from [Nexus Mods](https://www.nexusmods.com/reddeadredemption2/mods/12414) or the [latest release](https://github.com/KupperLupperDupper/bulk-buy/releases/latest).
 3. Close the game and put `BulkBuy.asi` and `BulkBuy.ini` in the game folder, next to `RDR2.exe`.
 
-To remove the mod, delete `BulkBuy.asi`, `BulkBuy.ini` and `BulkBuy.log` from the game folder.
+To remove the mod, delete the files that start with `BulkBuy` from the game folder.
+
+## ✦ Change the buttons
+
+You can choose the buttons yourself, on the keyboard, the mouse and the controller:
+
+1. Open `BulkBuy.ini` in the game folder, next to `RDR2.exe`, with Notepad.
+2. Change the number or name after `=` and save.
+3. The mod reads the file again while its line is on the screen, so there is no need to restart the game. The line shows the new buttons.
+
+| Suggestion | Write in `BulkBuy.ini` | Good to know |
+|---|---|---|
+| ⌨️ **A / D** (as it comes) | `less_key=65` `more_key=68` | |
+| ⌨️ **Numpad - / +** | `less_key=109` `more_key=107` | The game does not use them |
+| ⌨️ **Comma / period** | `less_key=188` `more_key=190` | The game does not use them |
+| 🖱️ **Side buttons** of the mouse | `less_key=5` `more_key=6` | Shown as M4 and M5. Some of the game's menus use them for back and forward |
+| 🎮 **LT / RT** (as it comes) | `pad_less=LT` `pad_more=RT` | |
+| 🎮 **Click the sticks** (LS / RS) | `pad_less=LS` `pad_more=RS` | RT is then free to zoom in the catalogue, as in the game without the mod. |
+
+- **Controller names:** `LT`, `RT`, `LB`, `RB`, `LS`, `RS`, `A`, `B`, `X`, `Y`, or PlayStation's `L2`, `R2`, `L1`, `R1`, `L3`, `R3`, `CROSS`, `CIRCLE`, `SQUARE`, `TRIANGLE`. A, B, X, Y, LB, RB and the d-pad already do something in the shops, and they keep doing it, so they are best left alone.
+- **Other keys:** find the number in [Windows' list of key codes](https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes) and write it as a decimal number: 0x6B is 107. The line shows the name of any key you choose, such as Enter or Num +; a key without a name shows its number. The left and right mouse buttons cannot be used. Avoid keys the shop already uses, such as W, S, Q, E, F, Space and Enter.
+- Clicking the two buttons on the screen with the left mouse button always works, whatever keys you choose.
 
 ## ✦ Settings
 
@@ -81,7 +104,8 @@ Everything is set in `BulkBuy.ini`.
 
 | Setting | What it does |
 |---|---|
-| `less_key`, `more_key` | The keys, as [Windows key codes](https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes) in decimal: A = 65, D = 68 |
+| `less_key`, `more_key` | The keys: see [Change the buttons](#-change-the-buttons) |
+| `pad_less=LT`, `pad_more=RT` | The controller buttons: see [Change the buttons](#-change-the-buttons) |
 | `catalogue_pad_zoom=0` | `1` lets RT zoom in the catalogue too |
 | `pad_buttons=0` | `1` shows PlayStation buttons |
 | `language=auto` | The language of the mod's texts: the game's own, or one of `en`, `fr`, `de`, `it`, `es`, `es-mx`, `pt`, `pl`, `ru`, `ko`, `ja`, `zh-tw`, `zh-cn` |
@@ -94,7 +118,7 @@ What the mod saw and did is written to `BulkBuy.log` next to the ini. It is made
 
 ## ✦ Tested, and not tested
 
-- ✅ Played at 1920x1080 with Alexander Blade's ScriptHookRDR2: the stable, the butcher and the general store's catalogue, with keyboard and controller. The price was exact, and the items were still there after a restart.
+- ✅ Played at 1920x1080 with Alexander Blade's ScriptHookRDR2: the stable, the butcher and the general store's catalogue, with keyboard and controller. The price was exact, and the items were still there after a restart. LS and RS were tried in the catalogue, where RT then zooms as usual.
 - 🧪 Not tried in the game: the catalogues of other shops and the one in your satchel, other resolutions and wide screens, ScriptHookRDR2 V2, and the texts in other languages than English.
 
 Reports are welcome as [issues](https://github.com/KupperLupperDupper/bulk-buy/issues), and so are corrections to the translations from native speakers. Please attach `BulkBuy.log`.

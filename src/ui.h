@@ -72,7 +72,7 @@ public:
             Log(index_ < 0 ? "a controller is in use, but Windows' XInput does not see it" : "controller %d found", index_);
             if (index_ < 0) return {};
         }
-        return reader_.Update({s.buttons, s.leftTrigger, s.rightTrigger, s.leftY}, now);
+        return reader_.Update({s.buttons, s.leftTrigger, s.rightTrigger, s.leftY}, now, g_cfg.pad);
     }
 
 private:
@@ -110,17 +110,20 @@ void Box(float x, float y, float width, float height, int shade = 255) {
                  g_screen.Px(width) / g_screen.width, g_screen.Px(height) / g_screen.height, shade, shade, shade, 255, 0, 0);
 }
 
+#include "icons.h"
+
 void Plate(float x, float y, float width, float height, int shade) { Box(x, y, width, height + 0.05f, shade); }
 
+// Used only when the game's own icons cannot be loaded.
 // The game's controller icons, measured in 1920x1080 screenshots (2026-12-21): LT and RT (in the item wheel) are
 // square-cornered plates of 26 x 24, the letters are the hints' own font, and a soft shadow falls down to the right.
 constexpr float kPlateWidth = 26, kPlateHeight = 24, kPlateDistance = 31, kShadow = 1.5f;
 constexpr int kShadowShade = 12;
 
 // pressed: the game's own press look, measured in screenshots: a grey frame round the key and a dimmer key.
-void Key(const char* text, Shape shape, float x, float y, bool pressed = false) {
+void Key(const char* text, Shape shape, float x, float y, bool pressed = false, float keyWidth = kKey) {
     const bool key = shape == Shape::Key;
-    const float width = key ? kKey : kPlateWidth, height = key ? kKey : kPlateHeight;
+    const float width = key ? keyWidth : kPlateWidth, height = key ? kKey : kPlateHeight;
     if (pressed) Plate(x, y, width + 12, height + 12, 129);
     else if (!key) Plate(x + kShadow, y + kShadow, width, height, kShadowShade);
     Plate(x, y, width, height, pressed ? 228 : 255);
@@ -131,9 +134,33 @@ void Key(const char* text, Shape shape, float x, float y, bool pressed = false) 
     Label(letter, g_screen.X(x) / g_screen.width * 2 - 1, y + (key ? g_cfg.keyDrop : 1.4f), size, 0);
 }
 void Key(int key, float x, float y, bool pressed = false) {
-    const char letter[2] = {static_cast<char>(MapVirtualKeyA(key, MAPVK_VK_TO_CHAR) & 0x7F), 0};
-    Key(letter, Shape::Key, x, y, pressed);
+    Key(keynames::Name(key).c_str(), Shape::Key, x, y, pressed, keynames::Width(key, kKey));
 }
+// A controller button: the game's own icon, or drawn when the icons cannot be loaded.
+void PadKey(int button, float x, float y, bool pressed = false) {
+    const bb::PadButton& b = bb::kPadButtons[button];
+    const char* name = g_cfg.playStation ? b.playStation : b.name;
+    if (icons::Loaded()) icons::Draw(b.icon, b.plate, g_cfg.playStation, x, y, pressed);
+    else Key(name, Shape::Trigger, x, y, pressed);
+}
+
+// ScriptHook only tells the mod about the keyboard, so the wheel and side buttons of a mouse are read from Windows.
+class MouseButton {
+public:
+    // How many presses this frame: one when it goes down, and more while it is held, as with the keys.
+    int Presses(int key) {
+        const bool down = key >= VK_MBUTTON && key <= VK_XBUTTON2 && GameInFront() && (GetAsyncKeyState(key) & 0x8000);
+        const ULONGLONG now = GetTickCount64();
+        const bool press = down && (!down_ || now >= repeatAt_);
+        if (press) repeatAt_ = now + (down_ ? 50 : 400);
+        down_ = down;
+        return press;
+    }
+
+private:
+    bool down_ = false;
+    ULONGLONG repeatAt_ = 0;
+};
 
 // The text ends at the given place, with the shadow the game's own hints have.
 void Text(const char* text, float right, float y) {
@@ -144,6 +171,11 @@ void Text(const char* text, float right, float y) {
                  static_cast<int>(margin + 0.5f), g_screen.Font(g_cfg.textSize), text);
         Label(styled, 0, y + g_cfg.textDrop + static_cast<float>(shadow), g_cfg.textSize, shadow ? 0 : 255);
     }
+}
+
+// Which key of the amount line is at a place in pixels.
+int KeyAt(float x, float y) {
+    return bb::AmountKeyAt(g_screen, x, y, g_cfg.lineRight, g_cfg.lineY, keynames::Width(g_keyLess, kKey), keynames::Width(g_keyMore, kKey));
 }
 
 // A left click on the A or D key of the amount line: -1, +1, or 0. The game shows its own cursor in the shop menu, but its
@@ -172,7 +204,7 @@ int Clicked() {
     } else {
         return 0;
     }
-    const int key = bb::AmountKeyAt(g_screen, x, y, g_cfg.lineRight, g_cfg.lineY);
+    const int key = KeyAt(x, y);
     Log("click at %.0f, %.0f (%s, %llu ms): %d", x, y, windows ? "windows" : "game", real % 100000, key);
     return key;
 }
@@ -207,7 +239,7 @@ private:
 int Hovered() {
     POINT p{};
     if (!g_window || !GameInFront() || !GetCursorPos(&p) || !ScreenToClient(g_window, &p)) return 0;
-    return bb::AmountKeyAt(g_screen, static_cast<float>(p.x), static_cast<float>(p.y), g_cfg.lineRight, g_cfg.lineY);
+    return KeyAt(static_cast<float>(p.x), static_cast<float>(p.y));
 }
 
 // The amount key held down now: the mouse button on A or D, or the key itself. The game shows its own hints pressed for as
@@ -223,10 +255,19 @@ int Holding() {
 
 // pressed: -1 or 1 shows that key pressed for a moment, as the game does with its own hints.
 void DrawAmount(int amount, bool pad, int pressed) {
-    const float width = pad ? kPlateWidth : kKey, more = g_cfg.lineRight - width / 2, less = more - (pad ? kPlateDistance : kDistance);
+    const bool own = pad && icons::Loaded();
+    static int logged = -1;
+    if (pad && logged != static_cast<int>(own)) { logged = own; Log("controller icons: %s", own ? "the game's own" : "drawn by the mod"); }
+    float width = own ? icons::kPlateWidth : pad ? kPlateWidth : keynames::Width(g_keyLess, kKey);          // of the left one
+    float more = g_cfg.lineRight - (own ? kKey : width) / 2, less = more - (pad && !own ? kPlateDistance : kDistance);
+    if (!pad) {                                                             // the keys can be wider than a square, each on its own
+        const float moreWidth = keynames::Width(g_keyMore, kKey);
+        more = g_cfg.lineRight - moreWidth / 2;
+        less = g_cfg.lineRight - moreWidth - (kDistance - kKey) - width / 2;
+    }
     if (pad) {
-        Key(g_cfg.playStation ? "L2" : "LT", Shape::Trigger, less, g_cfg.lineY, pressed < 0);
-        Key(g_cfg.playStation ? "R2" : "RT", Shape::Trigger, more, g_cfg.lineY, pressed > 0);
+        PadKey(g_cfg.pad.less, less, g_cfg.lineY, pressed < 0);
+        PadKey(g_cfg.pad.more, more, g_cfg.lineY, pressed > 0);
     } else {
         Key(g_keyLess, less, g_cfg.lineY, pressed < 0);
         Key(g_keyMore, more, g_cfg.lineY, pressed > 0);

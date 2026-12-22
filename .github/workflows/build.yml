@@ -45,7 +45,7 @@ jobs:
         run: |
           $stage = 'build/package'
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item build/BulkBuy.asi, BulkBuy.ini $stage
+          Copy-Item build/BulkBuy.asi, BulkBuy.ini, BulkBuy-README.txt $stage
           Copy-Item LICENSE "$stage/BulkBuy-LICENSE.txt"
           $zip = "build/BulkBuy-$env:VERSION.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
