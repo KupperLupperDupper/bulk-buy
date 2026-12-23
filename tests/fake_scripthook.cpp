@@ -22,6 +22,8 @@ UINT64 hash, result;
 FakeScenario sc;
 FakeResult res;
 int frame, have, late, lateAt, boughtAt;
+float iconX;                    // where the last button was drawn
+float ringX;                    // where the last ring was drawn
 bool playerBuys;
 bool asked;                              // for the icon dictionary
 
@@ -30,10 +32,13 @@ void Prompt(int i, int priority, int flags, const char* control, int thread) {
     globals[entry] = priority; globals[entry + 1] = flags; globals[entry + 3] = 100 + i;
     globals[entry + 4] = bb::Joaat(control); globals[entry + 16] = thread;
 }
-UINT32 Item() { return bb::Joaat(sc.item == 0 ? "CONSUMABLE_APPLE" : sc.item == 1 ? "HORSE_EQUIPMENT_SADDLE" : sc.item == 3 ? "PROVISION_MATURE_VENISON" : "CONSUMABLE_HORSE_CARE_PACKAGE"); }
+UINT32 Item() { return bb::Joaat(sc.item == 0 ? "CONSUMABLE_APPLE" : sc.item == 1 ? "HORSE_EQUIPMENT_SADDLE" : sc.item == 3 ? "PROVISION_MATURE_VENISON" : sc.item == 4 ? "CONSUMABLE_HERBIVORE_BAIT" : sc.item == 5 ? "PROVISION_REINFORCED_HOLSTER_BEAR" : sc.item == 6 ? "AMMO_ARROW" : sc.item == 7 ? "AMMO_TOMAHAWK" : sc.item == 8 ? "AMMO_THROWING_KNIVES" : "CONSUMABLE_HORSE_CARE_PACKAGE"); }
+bool Ammo() { return sc.item >= 6; }
+int Pack() { return sc.item == 6 ? 5 : 1; }
 UINT32 Colour() { return bb::Joaat(sc.special ? "COLOR_RPG_SPECIAL_1" : "COLOR_PURE_WHITE"); }
 bool MenuOpen() { return frame > 10 && !sc.catalogue; }
-void Buy() { if (frame > 10 && res.cash >= kPrice && have < 7 + sc.room) { res.cash -= kPrice; ++have; ++res.bought; ++res.buys; if (!boughtAt) boughtAt = frame; } }
+void Buy() { if (frame > 10 && res.cash >= kPrice && have < 7 + sc.room) { have += Pack(); ++res.bought; ++res.buys; } }
+void PlayerPays() { res.cash -= kPrice; boughtAt = frame; }
 void Key(int vk) { keyboard(vk, 1, 0, FALSE, FALSE, FALSE, FALSE); keyboard(vk, 1, 0, FALSE, FALSE, TRUE, TRUE); }
 
 void Step() {
@@ -54,7 +59,9 @@ void Step() {
         if (!sc.catalogue) { globals[kMenu + 9] = Item(); globals[kMenu + 10] = kEntry; }
     }
     if (frame == 20) for (int i = 0; i < sc.more; ++i) Key(sc.mouse ? VK_XBUTTON2 : 'D');
-    if (frame == 30) { playerBuys = true; Buy(); }
+    if (frame == 30) playerBuys = true;
+    if (frame == 30 + (std::max)(0, -sc.moneyLate)) Buy();
+    if (frame == 30 + (std::max)(0, sc.moneyLate)) PlayerPays();
 }
 DWORD WINAPI Thread(void*) { scriptMain(); return 0; }
 }  // namespace
@@ -85,9 +92,32 @@ API PUINT64 nativeCall() {
         else if (text(1) == "uiItemType") result = bb::Joaat(sc.item == 2 ? "GSUI_ACTION_CARE_HORSE" : "GSUI_INVENTORY");
         else ++res.stray;
         break;
-    case 0xFE90ABBCBFDC13B2: reinterpret_cast<UINT64*>(args[1])[2] = bb::Joaat(sc.item == 1 ? "HORSE_EQUIPMENT" : sc.item == 3 ? "PROVISION" : "CONSUMABLE"); result = 1; break;
-    case 0xE80E50BEE276A54A: result = 3; break;                                 // as in the game: not the real limit
-    case 0xF4452CE83118C738: result = 1; break;
+    case 0xFE90ABBCBFDC13B2: reinterpret_cast<UINT64*>(args[1])[2] = bb::Joaat(sc.item == 1 ? "HORSE_EQUIPMENT" : sc.item == 3 || sc.item == 5 ? "PROVISION" : sc.item == 4 ? "UPGRADE" : Ammo() ? "AMMO" : "CONSUMABLE"); result = 1; break;
+    case 0xA8EDE09FE07BD77F: if (args[0] != kEntry || text(1) != "locked") ++res.stray; result = sc.item == 7; break;
+    case 0x1F7977C9101F807F: result = Ammo() && static_cast<UINT32>(args[0]) == Item(); break;
+    case 0x096275889B8E0EE0: result = 55; break;                                // the player
+    case 0x39D22031557946C1: if (!Ammo() || args[0] != 55 || static_cast<UINT32>(args[1]) != Item()) ++res.stray; result = have; break;
+    case 0x7AA043F6C41D151E: result = sc.item == 8 ? 0 : 66; break;                                // the weapon of an ammunition
+    case 0xDC16122C7A20C933: if (args[0] != 55 || (args[2] != 66 && static_cast<UINT32>(args[2]) != bb::Joaat(sc.item == 8 ? "WEAPON_THROWN_THROWING_KNIVES" : "WEAPON_THROWN_TOMAHAWK"))) ++res.stray; *reinterpret_cast<int*>(args[1]) = sc.noMaximum || sc.item == 8 ? 0 : 7 + sc.room; result = 1; break;
+    case 0x74F7928816E4E181: {
+        UINT64* cost = reinterpret_cast<UINT64*>(args[2]);
+        if (!Ammo() || static_cast<UINT32>(args[1]) != bb::Joaat("COST_SHOP_DEFAULT") || cost[4] != 15 || cost[36] != 10) ++res.stray;
+        cost[1] = Pack();
+        result = 1;
+        break;
+    }
+    case 0x106A811C6D3035F3: {                                                  // add ammunition
+        const int count = static_cast<int>(args[2]);
+        if (!Ammo() || args[0] != 55 || static_cast<UINT32>(args[1]) != Item() || static_cast<UINT32>(args[3]) != bb::Joaat("ADD_REASON_PURCHASED") ||
+            count < 1 || count % Pack() || have + count > 7 + sc.room) ++res.stray;
+        have += count;
+        res.bought += count / Pack();
+        break;
+    }
+    case 0x780C5B9AE2819807: result = 0; break;                                 // ammunition is not in the satchel
+    case 0x6452B1D357D81742: if (!Ammo() || static_cast<UINT32>(args[1]) != bb::Joaat("CHARACTER")) ++res.stray; result = 77; break;
+    case 0xE80E50BEE276A54A: result = Ammo() && args[1] == 77 ? (sc.noMaximum ? 0 : 7 + sc.room) : 3; break;                                 // as in the game: not the real limit
+    case 0xF4452CE83118C738: result = !Ammo(); break;
     case 0xADDD1E7C0ECF7D95: if (args[0] != 1) ++res.stray; result = 7 + sc.room; break;
     case 0x7C7E4AB748EA3B07: break;                                             // no backup inventory
     case 0x886DFD3E185C8A89:                                                    // the player's guid
@@ -98,7 +128,7 @@ API PUINT64 nativeCall() {
     case 0xB881CA836CC4B6D4: result = *reinterpret_cast<UINT64*>(args[0]) == 77; break;
     case 0xCB5D11F9508A928D: {                                                  // add to the satchel
         const int count = static_cast<int>(args[5]);
-        if (args[0] != 1 || *reinterpret_cast<UINT64*>(args[2]) != 77 || static_cast<UINT32>(args[3]) != Item() ||
+        if (Ammo() || args[0] != 1 || *reinterpret_cast<UINT64*>(args[2]) != 77 || static_cast<UINT32>(args[3]) != Item() ||
             static_cast<UINT32>(args[4]) != bb::Joaat("SLOTID_SATCHEL") || static_cast<UINT32>(args[6]) != bb::Joaat("ADD_REASON_PURCHASED") ||
             count < 1 || have + count > 7 + sc.room) ++res.stray;
         if (sc.add == 1) { have += count; res.bought += count; }
@@ -109,7 +139,7 @@ API PUINT64 nativeCall() {
     case 0x466BC8769CF26A7A: if (static_cast<int>(args[0]) <= 0 || static_cast<int>(args[0]) > res.cash) ++res.stray; res.cash -= static_cast<int>(args[0]); break;
     case 0xBD861AE8A5181ED7: if (static_cast<UINT32>(*reinterpret_cast<UINT64*>(args[0])) != bb::Joaat("CAREER_CASH")) ++res.stray; break;
     case 0x6A0184E904CDF25E: if (static_cast<UINT32>(*reinterpret_cast<UINT64*>(args[0])) != bb::Joaat("LIFETIME_MONEY_SPENT_IN_SHOPS")) ++res.stray; break;
-    case 0xE787F05DFC977BDE: result = have; break;
+    case 0xE787F05DFC977BDE: if (Ammo()) ++res.stray; result = have; break;
     case 0xDB917DA5C6835FCC: break;                                             // English
     case 0xA571D46727E2B718: result = !sc.controller; break;                    // keyboard and mouse
     case 0xFE99B66D079CF6BC: if (static_cast<UINT32>(args[1]) != bb::Joaat("INPUT_INSPECT_ZOOM")) ++res.stray; ++res.noZoom; break;
@@ -123,12 +153,26 @@ API PUINT64 nativeCall() {
     case 0x54D6900929CCF162: result = asked && !sc.noIcons; break;              // HAS_STREAMED_TEXTURE_DICT_LOADED
     case 0xC9884ECADE94CB34: {                                                  // DRAW_SPRITE
         const std::string dict = reinterpret_cast<const char*>(args[0]), icon = reinterpret_cast<const char*>(args[1]);
+        if (dict == "rpg_meter") {
+            float x;
+            memcpy(&x, &args[2], sizeof(x));
+            x *= 1920;
+            if ((x - iconX < 5 && iconX - x < 5) != (args[10] == 255)) ++res.wrongOrder;
+            if (args[10] == 255) ++res.pressRings;
+            if (++res.rings % 2 == 0 && (!res.ringGap || x - ringX < res.ringGap)) res.ringGap = x - ringX;
+            ringX = x;
+            if (!sc.controller || sc.noIcons || icon != "rpg_meter_99" || args.size() != 12) ++res.stray;
+            break;
+        }
         if (sc.mouse && !sc.noIcons && dict == "gamepad_icons_pc" && args.size() == 12 && (icon == "button_103_img" || icon == "button_104_img")) { ++res.icons; break; }
         if (!sc.controller || sc.noIcons || dict != "gamepad_icons_pc" || args.size() != 12 || (icon != (sc.sticks ? "button_16_img" : "button_35_img") && icon != (sc.sticks ? "button_25_img" : "button_37_img"))) ++res.stray;
         ++res.icons;
+        std::memcpy(&iconX, &args[2], sizeof(iconX));
+        iconX *= 1920;
         break;
     }
-    case 0x405224591DF02025: case 0x16FA5CE47F184F1E: break;                    // boxes and the text colour
+    case 0x405224591DF02025: if (args[7] < 255) ++res.discs; break;
+    case 0x16FA5CE47F184F1E: break;                    // boxes and the text colour
     case 0xC17F69E1418CD11F:                                                   // the notice on the screen
         if (args[0] != 7) ++res.stray;
         result = sc.stubborn && res.cleared == 1 && frame > boughtAt + 2 ? 0x70005 : res.posted ? 0x70005 + res.posted : 0;
@@ -138,7 +182,7 @@ API PUINT64 nativeCall() {
         UINT64* ui = reinterpret_cast<UINT64*>(args[1]);
         if (ui[2] != 5 || ui[18] != 8) ++res.stray;
         ui[3] = reinterpret_cast<UINT64>("viewer"); ui[4] = reinterpret_cast<UINT64>("ui_itemviewer"); ui[5] = bb::Joaat("INVENTORY");
-        ui[6] = reinterpret_cast<UINT64>("apple"); ui[7] = reinterpret_cast<UINT64>("inventory_items"); ui[8] = bb::Joaat("INVENTORY");
+        ui[6] = reinterpret_cast<UINT64>("apple"); ui[7] = reinterpret_cast<UINT64>("inventory_items"); ui[8] = bb::Joaat(Ammo() ? "AMMO_TYPES" : "INVENTORY");
         result = 1;
         break;
     }

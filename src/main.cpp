@@ -1,5 +1,5 @@
-// Bulk Buy: buys a chosen number of an item in one go, under Horse Provisions in the stable, at the butcher and
-// in the catalogue (ADR-006).
+// Bulk Buy: buys a chosen number of an item in one go, under Horse Provisions in the stable, at the butcher, under Items at
+// the trapper and in the catalogue (ADR-006).
 // The player buys the first one; the mod adds the rest to the satchel and takes the same price for each. It never writes a global
 // and never presses anything for the player.
 // It also writes what the shops do to BulkBuy.log.
@@ -34,7 +34,10 @@ constexpr int kPriority = 0, kFlags = 1, kHandle = 3, kControl = 4, kThread = 16
 // f_16855.f_3 what the shop menu has selected.
 constexpr int kShopData = 1914319, kShopArray = kShopData + 3, kShopStride = 446, kShelfItem = 415;
 constexpr int kShopInUse = kShopData + 16855, kMenu = kShopInUse + 3;
-constexpr int kStable = 9, kButcher = 10;                      // their numbers in f_16855 (seen in the game 2026-12-21)
+constexpr int kStable = 9, kButcher = 10, kTrapper = 18;       // their numbers in f_16855 (seen in the game 2026-12-21 and 2026-12-23)
+// What may be bought in number at the trapper, by name: holsters and gun belts there are named PROVISION too, so the type does not tell.
+constexpr UINT32 kTrapperGoods[] = {bb::Joaat("CONSUMABLE_HERBIVORE_BAIT"), bb::Joaat("CONSUMABLE_PREDATOR_BAIT"), bb::Joaat("KIT_GUN_OIL"), bb::Joaat("CONSUMABLE_COVER_SCENT"),
+                                     bb::Joaat("AMMO_THROWING_KNIVES"), bb::Joaat("AMMO_TOMAHAWK"), bb::Joaat("AMMO_ARROW"), bb::Joaat("AMMO_22")};
 constexpr UINT32 kBack = 0x4C999AAD;                           // menu f_1 after Back, until something is chosen again
 constexpr UINT32 kAccept = bb::Joaat("INPUT_GAME_MENU_ACCEPT");
 constexpr int kMostLines = 20000;
@@ -159,6 +162,47 @@ int Most(int item) {
     if (Invoke<int>(0xF4452CE83118C738, item, bb::Joaat("DEFAULT"))) return Invoke<int>(0xADDD1E7C0ECF7D95, Id(), item);   // _GET_ITEM_ROLE_MAX_LEVEL_COUNT
     return Invoke<int>(0xE80E50BEE276A54A, item, bb::Joaat("SLOTID_SATCHEL"));                   // _GET_ITEM_SLOT_MAX_COUNT
 }
+// Ammunition, thrown weapons too, is on the player and not in the satchel. The same natives as in shop_trapper.
+bool IsAmmo(int item) { return Invoke<int>(0x1F7977C9101F807F, item) != 0; }                     // _IS_AMMO_VALID
+int Player() { return Invoke<int>(0x096275889B8E0EE0); }                                         // PLAYER_PED_ID
+int AmmoCount(int item) { return Invoke<int>(0x39D22031557946C1, Player(), item); }              // GET_PED_AMMO_BY_TYPE
+int MostFor(UINT32 weapon) {
+    UINT64 most[2] = {};
+    if (weapon) Invoke<int>(0xDC16122C7A20C933, Player(), &most[0], weapon);                     // GET_MAX_AMMO
+    return static_cast<int>(most[0]);
+}
+// The number behind "Carrying 6 of 8" for ammunition, as shop_trapper finds it, and what the weapon takes. The game knows no weapon
+// for a throwing knife (seen 2026-12-23), so the script's own list is used for thrown ones. The lowest that can be true counts.
+int AmmoMost(int item, int have) {
+    int shown;
+    if (Invoke<int>(0xF4452CE83118C738, item, bb::Joaat("DEFAULT"))) {
+        shown = Invoke<int>(0xADDD1E7C0ECF7D95, Id(), item);
+    } else {
+        const UINT32 satchel = bb::Joaat("SLOTID_SATCHEL");
+        const UINT32 slot = Invoke<int>(0x780C5B9AE2819807, item, satchel) ? satchel             // _INVENTORY_FITS_SLOT_ID
+                                                                           : Invoke<UINT32>(0x6452B1D357D81742, item, bb::Joaat("CHARACTER"));  // _GET_DEFAULT_ITEM_SLOT_INFO
+        shown = Invoke<int>(0xE80E50BEE276A54A, item, slot);
+    }
+    const UINT32 ammo = static_cast<UINT32>(item);
+    const UINT32 thrown = ammo == bb::Joaat("AMMO_THROWING_KNIVES") ? bb::Joaat("WEAPON_THROWN_THROWING_KNIVES")
+                        : ammo == bb::Joaat("AMMO_TOMAHAWK") ? bb::Joaat("WEAPON_THROWN_TOMAHAWK") : 0;
+    const int byGame = MostFor(Invoke<UINT32>(0x7AA043F6C41D151E, item)), byName = MostFor(thrown);                        // _GET_WEAPON_TYPE_FROM_AMMO_TYPE
+    int most = 0;
+    for (const int value : {shown, byGame, byName})
+        if (value > 0 && value >= have && (!most || value < most)) most = value;
+    static bb::Changed<std::array<int, 5>> changed;
+    if (changed({item, have, shown, byGame, byName})) Log("ammunition %08X: have %d, shown most %d, weapon most %d, thrown most %d", item, have, shown, byGame, byName);
+    return most;
+}
+// How many one purchase gives: 5 arrows, 60 cartridges. 0 when it cannot be read.
+int Pack(int item) {
+    UINT64 cost[64] = {};
+    cost[4] = 15;
+    cost[36] = 10;
+    if (!Invoke<int>(0x74F7928816E4E181, item, bb::Joaat("COST_SHOP_DEFAULT"), &cost[0])) return 0;                        // _ITEMDATABASE_FILLOUT_ACQUIRE_COST
+    return static_cast<int>(cost[1]);
+}
+int Have(int item, bool ammo) { return ammo ? AmmoCount(item) : Count(item); }
 bool Add(int item, int count) {
     UINT64 none[8] = {}, owner[8] = {}, added[8] = {};
     Invoke<int>(0x886DFD3E185C8A89, Id(), &none[0], bb::Joaat("CHARACTER"), bb::Joaat("SLOTID_NONE"), &owner[0]);          // INVENTORY_GET_GUID_FROM_ITEMID
@@ -179,15 +223,18 @@ void Pay(int cents) {
 // Buys the rest after the player's own purchase, in one go. Pays only for what arrived. Returns how many purchases it made,
 // or 0 when the game refused and nothing has changed.
 int BuyRest(int rest, int gain, int price, int item) {
-    const int before = satchel::Count(item);
-    if (!satchel::Add(item, rest * gain)) {
+    const bool ammo = satchel::IsAmmo(item);
+    const int before = satchel::Have(item, ammo);
+    if (ammo) {
+        Invoke<void>(0x106A811C6D3035F3, satchel::Player(), item, rest * gain, bb::Joaat("ADD_REASON_PURCHASED"));         // _ADD_AMMO_TO_PED_BY_TYPE
+    } else if (!satchel::Add(item, rest * gain)) {
         Log("the game refused %d more", rest);
         return 0;
     }
-    int arrived = satchel::Count(item) - before;
+    int arrived = satchel::Have(item, ammo) - before;
     for (int i = 0; i < 60 && arrived <= 0; ++i) {
         scriptWait(0);
-        arrived = satchel::Count(item) - before;
+        arrived = satchel::Have(item, ammo) - before;
     }
     const int made = (std::max)(0, (std::min)(rest, arrived / gain));
     if (made) Pay(made * price);
@@ -238,11 +285,12 @@ private:
         ui[2] = 5;
         ui[18] = 8;
         const char *picture = "_PLACEHOLDER", *dictionary = "inventory_items";
+        const UINT32 kind = satchel::IsAmmo(item_) ? bb::Joaat("AMMO_TYPES") : bb::Joaat("INVENTORY");
         if (Invoke<int>(0xB86F7CC2DC67AC60, item_, &ui[0])) {                                    // _ITEMDATABASE_FILLOUT_UI_DATA
             for (int i = 0; i < 5; ++i) {
                 const char* name = reinterpret_cast<const char*>(ui[3 + i * 3]);
                 const char* from = reinterpret_cast<const char*>(ui[4 + i * 3]);
-                if (!name || !*name || !from || !*from || static_cast<UINT32>(ui[5 + i * 3]) != bb::Joaat("INVENTORY")) continue;
+                if (!name || !*name || !from || !*from || static_cast<UINT32>(ui[5 + i * 3]) != kind) continue;
                 if (bb::Joaat(from) == bb::Joaat("UI_ITEMVIEWER")) continue;
                 picture = name;
                 dictionary = from;
@@ -269,26 +317,27 @@ private:
     bool again_ = false;
 };
 
-// What is selected under Horse Provisions, at the butcher or in the catalogue, or item 0 when it is something else.
+// What is selected under Horse Provisions, at the butcher, at the trapper or in the catalogue, or item 0 when it is something else.
 class Provisions {
 public:
-    // opened is the prompt that opened the menu: the butcher's list for selling must be left alone.
+    // opened is the prompt that opened the menu: the lists for selling must be left alone.
     void Opened(UINT32 opened) { opened_ = opened; event_ = static_cast<UINT32>(Global(kMenu + 1)); left_ = false; }
 
     bb::View Read(int cash) {
         bb::View v;
         v.cash = cash;
         const int shop = Global(kShopInUse);
-        const bool butcher = shop == kButcher && opened_ == bb::Joaat("INPUT_SHOP_BUY");
+        const bool buying = opened_ == bb::Joaat("INPUT_SHOP_BUY"), butcher = shop == kButcher && buying, trapper = shop == kTrapper && buying;
         // Back is the last event long after it was pressed, also in the next shop, so only a new one counts.
         const UINT32 event = static_cast<UINT32>(Global(kMenu + 1));
         if (event != event_) { event_ = event; left_ = event == kBack; }
-        if ((shop != kStable && !butcher) || left_) return v;
+        if ((shop != kStable && !butcher && !trapper) || left_) return v;
         const int item = Global(kMenu + 9), entry = Global(kMenu + 10);
         if (!item || !entry || !Invoke<int>(0x1E7130793AAAAB8D, entry)) return v;                // DATABINDING_IS_ENTRY_VALID
-        if (!Wanted(item, butcher)) return v;
+        if (!(trapper ? TrapperGoods(item) : Wanted(item, butcher))) return v;
         const UINT32 kind = Invoke<UINT32>(0xFFC566A4801F6B40, entry, "uiItemType");             // _READ_DATA_INT_FROM_PARENT
         if (kind == bb::Joaat("GSUI_ACTION_CARE_HORSE")) return v;                               // a service, not goods
+        if (trapper && Invoke<int>(0xA8EDE09FE07BD77F, entry, "locked")) return v;               // the tomahawk, until the game offers it
         v.price = Invoke<int>(0xFFC566A4801F6B40, entry, "price");
         if (v.price <= 0) return v;
         Fill(v, item, kind);
@@ -310,12 +359,25 @@ public:
 
 private:
     void Fill(bb::View& v, int item, UINT32 kind) {
+        const bool ammo = satchel::IsAmmo(item);
+        const int have = satchel::Have(item, ammo), most = ammo ? satchel::AmmoMost(item, have) : satchel::Most(item);
+        if (ammo) {
+            v.pack = satchel::Pack(item);
+            if (most <= 0 || v.pack < 1 || v.pack > 1000) {                                      // never guess how much ammunition fits
+                if (skipped_(item)) Log("ammunition %08X: most %d, pack %d, left alone", item, most, v.pack);
+                return;
+            }
+        }
         v.item = item;
-        const int most = satchel::Most(item), have = satchel::Count(item);
         v.have = have;
         if (most > 0 && have >= 0 && have <= most) v.room = most - have;
         if (changed_({item, v.price, have, most}))
-            Log("item %08X, kind %08X: price %d, have %d of %d", item, kind, v.price, have, most);
+            Log("item %08X, kind %08X: price %d for %d, have %d of %d", item, kind, v.price, v.pack, have, most);
+    }
+    bool TrapperGoods(int item) {
+        if (std::find(std::begin(kTrapperGoods), std::end(kTrapperGoods), static_cast<UINT32>(item)) != std::end(kTrapperGoods)) return true;
+        if (skipped_(item)) Log("item %08X is of type %08X, left alone at the trapper", item, Type(item));
+        return false;
     }
     bool Wanted(int item, bool provisions) {
         const UINT32 type = Type(item);
@@ -359,7 +421,7 @@ void ScriptMain() {
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
     LoadConfig();
-    Log("Bulk Buy 0.6.1, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log("Bulk Buy 0.7.0, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
         bb::kPadButtons[g_cfg.pad.less].name, bb::kPadButtons[g_cfg.pad.more].name);
     if (GetPrivateProfileIntA("General", "check_version", 1, (g_base + ".ini").c_str()) && version != "1.0.1491.50") {
         Log("OFF: built for 1.0.1491.50. The places it reads may have moved.");
@@ -387,6 +449,8 @@ void ScriptMain() {
     bb::View last;                              // the frame before
     int amount = 1, pressKey = 0;               // the amount key last pressed, shown pressed until pressUntil
     ULONGLONG pressUntil = 0;
+    ULONGLONG cameAt = 0, paidAt = 0;           // when goods last came before their money, and when money last went
+    int cameFrom = 0;                           // how many the player had before those goods
     UINT32 opener = 0;                          // the Buy or Sell prompt last pressed
 
     while (true) {
@@ -452,10 +516,12 @@ void ScriptMain() {
         const bool catalogue = !menu && !scripts.empty() && !ShelfItem(Global(kShopInUse)) &&
             any([](const bb::Prompt& p) { return p.control == kAccept && p.enabled && p.active; }) &&
             any([](const bb::Prompt& p) { return p.control == bb::Joaat("INPUT_GAME_MENU_TAB_RIGHT"); });
-        const bb::View view = menu ? provisions.Read(money) : provisions.ReadCatalogue(money, catalogue, now);
+        bb::View view = menu ? provisions.Read(money) : provisions.ReadCatalogue(money, catalogue, now);
         g_cfg.lineY = menu ? g_cfg.listY : g_cfg.catalogueY;
         if (!scripts.empty()) notice.Update();
         if (view.item) {
+            if (view.item != last.item) cameAt = 0;
+            else if (view.have > last.have && now - paidAt > 500) { cameFrom = last.have; cameAt = now; }        // goods right after a payment belong to it
             const bool usingPad = Pad::InUse();
             const bb::PadInput input = pad.Read(usingPad, real);
             if (usingPad && !menu && view.shown && !g_cfg.catalogueZoom && g_cfg.pad.Uses(bb::kRT)) {       // RT changes the amount here, so it must not zoom too
@@ -469,8 +535,18 @@ void ScriptMain() {
                 if (keys::Hovered()) Invoke<void>(0x7F5858AAB5A58CCE, 11);       // SET_MOUSE_CURSOR_STYLE: the pointing hand
             }
             const int price = bb::JustBought(last, view), before = amount;
+            const int from = cameAt && now - cameAt < 500 ? cameFrom : last.have;
+            if (price) { cameAt = 0; paidAt = now; }                    // the next purchase starts afresh
             if (amount > 1 && price) {
-                const int gain = view.have - last.have, rest = bb::Rest(amount, gain, price, view);
+                // The goods can come some frames before the money goes, or after.
+                const bool ammo = satchel::IsAmmo(view.item);
+                for (int i = 0; i < 60 && view.have <= from; ++i) {
+                    scriptWait(0);
+                    const int have = satchel::Have(view.item, ammo);
+                    if (view.room >= 0) view.room -= have - view.have;
+                    view.have = have;
+                }
+                const int gain = view.have - from, rest = bb::Rest(amount, gain, price, view);
                 Log("the player bought one and got %d; %d wanted, %d more to buy", gain, amount, rest);
                 const int made = rest ? BuyRest(rest, gain, price, view.item) : 0;
                 if (made) {

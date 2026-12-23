@@ -60,7 +60,7 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
     if (!ok) ++failures;
     // A purchase in one go replaces the game's notice; anything else leaves it alone.
     char notice[64] = "";
-    if (r.bought > r.buys) sprintf_s(notice, "%dx Item", r.bought);
+    if (r.bought > r.buys) sprintf_s(notice, "%dx Item", r.bought * (s.item == 6 ? 5 : 1));
     if (strcmp(r.notice, notice) || r.cleared != (*notice ? (s.stubborn ? 2 : 1) : 0) || r.posted != r.cleared) {
         printf("FAIL   notice \"%s\", wanted \"%s\", cleared %d, posted %d\n", r.notice, notice, r.cleared, r.posted);
         ++failures;
@@ -72,6 +72,11 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
     // On a controller and for a mouse the game's own icons, or drawn ones when they cannot be loaded.
     if ((r.icons > 0) != ((s.controller || s.mouse) && !s.noIcons) || (r.letters > 0) != s.noIcons) {
         printf("FAIL   %d icons, %d letters\n", r.icons, r.letters);
+        ++failures;
+    }
+    const bool rings = s.controller && !s.noIcons;
+    if ((r.pressRings > 0) != rings || (r.discs > 0) != rings || (r.rings > r.pressRings * 2) != rings || (rings && r.ringGap < 47) || r.wrongOrder) {
+        printf("FAIL   %d rings, %d pressed, %d rows of a disc, %.1f apart\n", r.rings, r.pressRings, r.discs, r.ringGap);
         ++failures;
     }
     // Above Buy in the list menu, above Zoom in the catalogue, and in Zoom's place on a controller where RT changes the amount.
@@ -101,7 +106,7 @@ int main(int argc, char** argv) {
     Has("list menu open");
     Has("pressed INPUT_GAME_MENU_ACCEPT");
     Has("cash 5000 -> 4970 cents (-30)");
-    Has("price 30, have 7 of 57");
+    Has("price 30 for 1, have 7 of 57");
     Has("one purchase of 4 more: 4 arrived, paid 120");
     s = {}; s.add = 2; Run("they arrive a little later", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.add = -1; s.idleMs = 3600; Run("yes, but nothing arrives", s, 1, 1, "Amount: 5", "Stopped: the game did not react");
@@ -111,6 +116,21 @@ int main(int argc, char** argv) {
     s = {}; s.shop = 10; s.item = 3; Run("meat at the butcher", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.shop = 10; s.staleBack = true; Run("salted meat after another shop", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.shop = 10; s.selling = true; Run("selling at the butcher is left alone", s, 1, 1, "", "");
+    s = {}; s.shop = 18; s.item = 4; Run("bait at the trapper", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.shop = 18; s.item = 5; Run("a holster at the trapper", s, 1, 1, "", "");
+    Has("left alone at the trapper");
+    s = {}; s.shop = 18; s.item = 4; s.selling = true; Run("selling at the trapper is left alone", s, 1, 1, "", "");
+    s = {}; s.shop = 18; s.item = 6; Run("arrows at the trapper, 5 in a pack", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    Has("price 30 for 5, have 7 of 57");
+    Has("one purchase of 4 more: 20 arrived, paid 120");
+    s = {}; s.shop = 18; s.item = 6; s.room = 17; s.more = 9; Run("room for 3 packs of arrows", s, 3, 1, "Amount: 3", "Bought 3 of 3");
+    s = {}; s.shop = 18; s.item = 6; s.moneyLate = 3; Run("the arrows come before the money goes", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.shop = 18; s.item = 6; s.moneyLate = -3; Run("the arrows come after the money goes", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.shop = 18; s.item = 6; s.noMaximum = true; Run("arrows, but no known maximum", s, 1, 1, "", "");
+    s = {}; s.shop = 18; s.item = 8; s.room = 2; Run("throwing knives, room for 2", s, 2, 1, "Amount: 2", "Bought 2 of 2");
+    Has("shown most 9, weapon most 0, thrown most 0");
+    s = {}; s.shop = 18; s.item = 7; Run("a locked tomahawk", s, 1, 1, "", "");
+    s = {}; s.item = 6; Run("arrows outside the trapper", s, 1, 1, "", "");
     s = {}; s.item = 3; Run("other goods in the stable", s, 1, 1, "", "");
     Has("left alone");
     s = {}; s.item = 1; Run("a saddle is left alone", s, 1, 1, "", "");

@@ -10,14 +10,15 @@ struct View {
     int item = 0, price = 0, cash = 0;
     int room = -1;                      // how many more the satchel holds, -1 when not known
     int have = -1;                      // how many the player has
+    int pack = 1;                       // how many items one purchase gives, such as 5 arrows
     bool shown = true;                  // false while the shop is busy with the purchase, and the line should not be drawn
 };
 
 constexpr int kMostUnknown = 99;        // the highest amount when the room cannot be read
 
-// The highest amount to offer: what the satchel holds and the money pays for, and at least 1.
+// The highest amount to offer, in purchases: what the satchel holds and the money pays for, and at least 1.
 inline int Most(const View& v) {
-    int most = v.room >= 0 ? v.room : kMostUnknown;
+    int most = v.room >= 0 ? v.room / (std::max)(v.pack, 1) : kMostUnknown;
     if (v.price > 0) most = (std::min)(most, v.cash / v.price);
     return (std::max)(most, 1);
 }

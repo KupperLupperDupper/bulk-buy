@@ -40,6 +40,9 @@ CONTROLLER: pad_less and pad_more
   A, B, X, Y, LB, RB and the d-pad already do something in the shops,
   and they keep doing it, so they are best left alone.
 
+AT THE TRAPPER: arrows and cartridges are sold in packs, and the amount is the number of
+  packs. Amount: 3 at Arrows x5 gives 15 arrows.
+
 INSTALL: close the game and put BulkBuy.asi and BulkBuy.ini next to RDR2.exe.
 UPDATE:  the BulkBuy.ini from an older version still works. Add the lines above to it
          yourself, or use the new file and make your changes again.

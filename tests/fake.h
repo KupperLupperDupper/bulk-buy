@@ -1,11 +1,13 @@
 #pragma once
 struct FakeScenario {
     bool badTable = false;
-    int item = 0;                // 0 an apple, 1 a saddle, 2 the care service, 3 meat of type PROVISION
-    int shop = 9;                // 9 is the stable, 10 the butcher
+    int item = 0;                // 0 an apple, 1 a saddle, 2 the care service, 3 meat of type PROVISION, 4 bait, 5 a holster of type PROVISION, 6 arrows (5 in a pack), 7 a locked tomahawk, 8 a throwing knife
+    int shop = 9;                // 9 is the stable, 10 the butcher, 18 the trapper
     int more = 4;                // presses of D before the player buys one
     int cash = 5000, room = 50;
     int add = 1;                 // adding to the satchel: 1 works, 2 arrives some frames later, 0 is refused, -1 says yes but nothing comes
+    int moneyLate = 0;           // the money goes this many frames after the goods come, or before when negative
+    bool noMaximum = false;      // the game does not tell how much ammunition fits
     bool selling = false;        // the menu was opened with Sell
     bool staleBack = false;      // Back is still the last event, from the shop before
     int idleMs = 1200;           // the run ends when the cash has not changed for this long
@@ -21,4 +23,4 @@ struct FakeScenario {
     const char* shiftStep = "10";
     bool noPages = false;        // a Buy like the catalogue's, but in a shop without pages to turn
 };
-struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom, icons, letters; float lineY; };
+struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom, icons, letters, rings, pressRings, discs, wrongOrder; float lineY, ringGap; };

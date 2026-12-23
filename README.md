@@ -34,8 +34,11 @@ Buys several of an item at a time in **Red Dead Redemption 2 story mode**. Set t
 | **Stable** | Horse Provisions: hay, apples, tonics for the horse and so on |
 | **Butcher** | Everything you can buy, not the list for selling |
 | **Catalogue** | Food, tonics and other goods you use up |
+| **Trapper** | Herbivore and predator bait, gun oil, cover scent lotion, throwing knives, tomahawks, arrows and varmint cartridges |
 
-It leaves everything else alone: horses, tack, clothing, weapons, ammunition, bait, and items you pick from a shelf.
+It leaves everything else alone: horses, tack, clothing, weapons, ammunition and bait in other shops, the trapper's clothing, equipment and saddles, and items you pick from a shelf.
+
+**Arrows and cartridges are sold in packs, and the amount is the number of packs.** Amount: 3 at Arrows x5 gives 15 arrows. The game's own "Buy Max", when you hold Buy, still works. A locked item, such as the tomahawk early in the game, shows no amount.
 
 ## ✦ Use
 
@@ -55,7 +58,7 @@ You never pay for more than you get. If the money does not reach, you get as man
 
 ## ✦ What it changes in your game
 
-The first item is the game's own purchase. The mod then adds the rest to your satchel with the same function the shops use, counts what arrived, and takes the same price for each one. This means:
+The first item is the game's own purchase. The mod then adds the rest to your satchel, or to your ammunition, with the same functions the shops use, counts what arrived, and takes the same price for each one. This means:
 
 - The money, the satchel limit and the total you have spent in shops are right.
 - The game counts the whole purchase as **one** in its count of how often you bought that item.
@@ -121,7 +124,8 @@ What the mod saw and did is written to `BulkBuy.log` next to the ini. It is made
 ## ✦ Tested, and not tested
 
 - ✅ Played at 1920x1080 with Alexander Blade's ScriptHookRDR2: the stable, the butcher and the general store's catalogue, with keyboard and controller. The price was exact, and the items were still there after a restart. LS and RS were tried in the catalogue, where RT then zooms as usual.
-- 🧪 Not tried in the game: the catalogues of other shops and the one in your satchel, other resolutions and wide screens, ScriptHookRDR2 V2, and the texts in other languages than English.
+- ✅ At the trapper: predator bait, throwing knives and arrows, several at a time.
+- 🧪 Not tried in the game: several tomahawks or packs of varmint cartridges at a time, the catalogues of other shops and the one in your satchel, other resolutions and wide screens, ScriptHookRDR2 V2, and the texts in other languages than English.
 
 Reports are welcome as [issues](https://github.com/KupperLupperDupper/bulk-buy/issues), and so are corrections to the translations from native speakers. Please attach `BulkBuy.log`.
 
