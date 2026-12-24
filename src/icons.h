@@ -11,13 +11,10 @@ constexpr const char* kDictionary = "gamepad_icons_pc";
 constexpr float kSize = 32, kPlateWidth = 29;
 // A mouse fills 28 x 29 of 44. The game's key mapping shows it 22 across, but beside the keys of 31 in a hint that was too small (seen 2026-12-22).
 constexpr float kMouseSize = 44;
-// The round ring of the game's hints, measured in 1920x1080 screenshots at the trapper (2026-12-23): 46.5 across, a faint white when
-// waiting; when pressed white, with a grey disc inside and the button a little dimmer. The game's interface draws its own, so this is
-// the ring round its cores from the HUD, which is as wide and thick when drawn 55 wide. It sits a little off in its texture.
-constexpr const char *kRingDictionary = "rpg_meter", *kRingTexture = "rpg_meter_99";
-constexpr float kRingSize = 55, kRingWidth = 46.5f, kRingLeft = 0.5f, kRingUp = 0.5f, kDiscRadius = 19;
-constexpr float kRingDistance = 50;                                     // between two buttons, so that their rings do not touch
-constexpr int kRingAlpha = 85, kDiscAlpha = 110;
+// How the game shows a button pressed that is not to be held, measured at Zoom in the photo mode (2026-12-24): a grey, see-through disc of
+// 36 over the button, without an edge. A waiting button has nothing round it. (The white ring belongs to hints that must be held.)
+constexpr float kDiscRadius = 18, kDiscOff = 0.2f;                       // the game's lies a little to the right of and below the button's middle
+constexpr int kDiscAlpha = 118, kPressedShade = 205;                    // the button is then 228, and its black letters 118
 
 // False until the dictionary has loaded; the mod draws its own icons meanwhile. It is kept, since the game uses it all the time.
 bool Loaded(const char* dictionary = kDictionary) {
@@ -41,28 +38,28 @@ bool DrawMouse(int key, float x, float y, bool pressed) {
     return true;
 }
 
-// The ring round a button. As in the game it lies under a waiting button, whose corners cover it, and over a pressed one, so draw it
-// before the first and after the second. Over a pressed button the disc also lifts the black shadow in the button's texture to its own grey, as in
-// the game, where no shadow shows on a pressed button (compared 2026-12-23).
-void Ring(float x, float y, bool pressed) {
-    if (!Loaded(kRingDictionary)) return;
-    if (pressed) {                                                      // the disc, one real row of pixels at a time, so no row is drawn twice
-        const float centerX = g_screen.X(x), centerY = g_screen.Y(y), radius = g_screen.Px(kDiscRadius);
-        for (float row = std::floor(centerY - radius) + 0.5f; row < centerY + radius; row += 1) {
-            const float off = row - centerY, half = radius * radius - off * off;
-            if (half <= 0) continue;
-            Invoke<void>(0x405224591DF02025, centerX / g_screen.width, row / g_screen.height, 2 * std::sqrt(half) / g_screen.width,        // DRAW_RECT
-                         1 / g_screen.height, 255, 255, 255, kDiscAlpha, 0, 0);
+// Over a pressed button. The disc also lifts the black shadow in the button's texture to its own grey, as in the game.
+// One real row of pixels at a time and only whole pixels, so none is drawn twice; the ones the edge goes through get half the strength.
+void Disc(float x, float y) {
+    const float centerX = g_screen.X(x + kDiscOff), centerY = g_screen.Y(y + kDiscOff), radius = g_screen.Px(kDiscRadius);
+    const auto half = [radius](float off) { return off < radius ? std::sqrt(radius * radius - off * off) : 0.0f; };
+    for (float top = std::floor(centerY - radius); top < centerY + radius; top += 1) {
+        const float above = std::abs(top - centerY), below = std::abs(top + 1 - centerY);
+        const float inner = half((std::max)(above, below)), outer = half(top < centerY && top + 1 > centerY ? 0.0f : (std::min)(above, below));
+        const float edges[4] = {std::round(centerX - outer), std::round(centerX - inner), std::round(centerX + inner), std::round(centerX + outer)};
+        for (int i = 0; i < 3; ++i) {
+            const float width = edges[i + 1] - edges[i];
+            if (width > 0)
+                Invoke<void>(0x405224591DF02025, (edges[i] + width / 2) / g_screen.width, (top + 0.5f) / g_screen.height, width / g_screen.width,          // DRAW_RECT
+                             1 / g_screen.height, 255, 255, 255, i == 1 ? kDiscAlpha : kDiscAlpha / 2, 0, 0);
         }
     }
-    Sprite(kRingTexture, x - kRingLeft, y - kRingUp, kRingSize, 255, kRingDictionary, pressed ? 255 : kRingAlpha);
 }
 
-// pressed: dimmer, so that it is 228 under the disc, as in the game; and clearly dimmer when the ring cannot be loaded.
 void Draw(int button, bool playStation, float x, float y, bool pressed = false) {
-    const bool ring = Loaded(kRingDictionary);                          // asked for from the start, so the first press has it
     char texture[32];
     snprintf(texture, sizeof(texture), "%sbutton_%d_img", playStation ? "ps4_" : "", button);
-    Sprite(texture, x, y, kSize, !pressed ? 255 : ring ? 207 : 160);
+    Sprite(texture, x, y, kSize, pressed ? kPressedShade : 255);
+    if (pressed) Disc(x, y);
 }
 }  // namespace icons

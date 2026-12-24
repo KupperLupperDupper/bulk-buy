@@ -258,27 +258,22 @@ void DrawAmount(int amount, bool pad, int pressed) {
     const bool own = pad && icons::Loaded();
     static int logged = -1;
     if (pad && logged != static_cast<int>(own)) { logged = own; Log("controller icons: %s", own ? "the game's own" : "drawn by the mod"); }
-    float width = own ? icons::kRingWidth : pad ? kPlateWidth : keynames::Width(g_keyLess, kKey);          // of the left one
-    float more = g_cfg.lineRight - (own ? kKey : width) / 2, less = more - (own ? icons::kRingDistance : pad ? kPlateDistance : kDistance);
+    float width = own ? kKey : pad ? kPlateWidth : keynames::Width(g_keyLess, kKey);          // of the left one; the game gives its icons the room of a key
+    float more = g_cfg.lineRight - width / 2, less = more - (pad && !own ? kPlateDistance : kDistance);
     if (!pad) {                                                             // the keys can be wider than a square, each on its own
         const float moreWidth = keynames::Width(g_keyMore, kKey);
         more = g_cfg.lineRight - moreWidth / 2;
         less = g_cfg.lineRight - moreWidth - (kDistance - kKey) - width / 2;
     }
     if (pad) {
-        const auto button = [own](int which, float x, bool down) {
-            if (own && !down) icons::Ring(x, g_cfg.lineY, false);
-            PadKey(which, x, g_cfg.lineY, down);
-            if (own && down) icons::Ring(x, g_cfg.lineY, true);
-        };
-        button(g_cfg.pad.less, less, pressed < 0);
-        button(g_cfg.pad.more, more, pressed > 0);
+        PadKey(g_cfg.pad.less, less, g_cfg.lineY, pressed < 0);
+        PadKey(g_cfg.pad.more, more, g_cfg.lineY, pressed > 0);
     } else {
         Key(g_keyLess, less, g_cfg.lineY, pressed < 0);
         Key(g_keyMore, more, g_cfg.lineY, pressed > 0);
     }
     const std::string text = bb::Format(Tr(bb::Msg::Amount), amount);
-    Text(text.c_str(), less - width / 2 - (own ? 3 : kGap), g_cfg.lineY);          // the game puts its text this close to a ring
+    Text(text.c_str(), less - width / 2 - kGap, g_cfg.lineY);
 }
 
 }  // namespace keys

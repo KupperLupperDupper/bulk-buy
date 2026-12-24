@@ -24,4 +24,4 @@ struct FakeScenario {
     int pricing = 0;             // the catalogue's price: 0 is 30, 1 to 4 are 40 less a quarter by the shop (all, the item, the type, a range of prices), 5 by the item's own discount, 6 cannot be read
     bool noPages = false;        // a Buy like the catalogue's, but in a shop without pages to turn
 };
-struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom, icons, letters, rings, pressRings, discs, wrongOrder; float lineY, ringGap; };
+struct FakeResult { int bought, buys, cash, stray; char line[96], text[128], notice[128]; int cleared, posted, noZoom, icons, letters, discs, wrongDiscs; float lineY, iconGap, discArea, discMoment; };

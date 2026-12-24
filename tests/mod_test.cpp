@@ -74,9 +74,10 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
         printf("FAIL   %d icons, %d letters\n", r.icons, r.letters);
         ++failures;
     }
-    const bool rings = s.controller && !s.noIcons;
-    if ((r.pressRings > 0) != rings || (r.discs > 0) != rings || (r.rings > r.pressRings * 2) != rings || (rings && r.ringGap < 47) || r.wrongOrder) {
-        printf("FAIL   %d rings, %d pressed, %d rows of a disc, %.1f apart\n", r.rings, r.pressRings, r.discs, r.ringGap);
+    // A pressed button has a disc over it, and the two stand as close as the game's own.
+    const bool discs = s.controller && !s.noIcons && *r.line;
+    if ((r.discs > 0) != discs || r.wrongDiscs || (discs && (std::abs(r.iconGap - 36) > 0.1f || std::abs(r.discMoment / r.discArea) > 0.6f))) {
+        printf("FAIL   %d rows of a disc, %d wrong, %.1f apart, %.2f off the middle\n", r.discs, r.wrongDiscs, r.iconGap, r.discMoment / r.discArea);
         ++failures;
     }
     // Above Buy in the list menu, above Zoom in the catalogue, and in Zoom's place on a controller where RT changes the amount.

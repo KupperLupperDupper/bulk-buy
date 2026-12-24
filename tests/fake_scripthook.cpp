@@ -2,6 +2,7 @@
 // It is a model of the scripts, not proof that the real game reacts. Any native that is not known counts as stray,
 // and so do a changed global and any press by the mod.
 #include <windows.h>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <string>
@@ -23,7 +24,6 @@ FakeScenario sc;
 FakeResult res;
 int frame, have, late, lateAt, boughtAt;
 float iconX;                    // where the last button was drawn
-float ringX;                    // where the last ring was drawn
 bool playerBuys;
 bool asked;                              // for the icon dictionary
 
@@ -185,25 +185,28 @@ API PUINT64 nativeCall() {
     case 0x54D6900929CCF162: result = asked && !sc.noIcons; break;              // HAS_STREAMED_TEXTURE_DICT_LOADED
     case 0xC9884ECADE94CB34: {                                                  // DRAW_SPRITE
         const std::string dict = reinterpret_cast<const char*>(args[0]), icon = reinterpret_cast<const char*>(args[1]);
-        if (dict == "rpg_meter") {
-            float x;
-            memcpy(&x, &args[2], sizeof(x));
-            x *= 1920;
-            if ((x - iconX < 5 && iconX - x < 5) != (args[10] == 255)) ++res.wrongOrder;
-            if (args[10] == 255) ++res.pressRings;
-            if (++res.rings % 2 == 0 && (!res.ringGap || x - ringX < res.ringGap)) res.ringGap = x - ringX;
-            ringX = x;
-            if (!sc.controller || sc.noIcons || icon != "rpg_meter_99" || args.size() != 12) ++res.stray;
-            break;
-        }
         if (sc.mouse && !sc.noIcons && dict == "gamepad_icons_pc" && args.size() == 12 && (icon == "button_103_img" || icon == "button_104_img")) { ++res.icons; break; }
         if (!sc.controller || sc.noIcons || dict != "gamepad_icons_pc" || args.size() != 12 || (icon != (sc.sticks ? "button_16_img" : "button_35_img") && icon != (sc.sticks ? "button_25_img" : "button_37_img"))) ++res.stray;
         ++res.icons;
+        const float last = iconX;
         std::memcpy(&iconX, &args[2], sizeof(iconX));
         iconX *= 1920;
+        if (icon == (sc.sticks ? "button_25_img" : "button_37_img")) res.iconGap = iconX - last;
         break;
     }
-    case 0x405224591DF02025: if (args[7] < 255) ++res.discs; break;
+    case 0x405224591DF02025:
+        if (args[7] < 255) {                                                    // the disc: whole pixels over the button drawn last, and only once D is pressed
+            float x, width;
+            std::memcpy(&x, &args[0], sizeof(x));
+            std::memcpy(&width, &args[2], sizeof(width));
+            x = x * 1920 - iconX;
+            width *= 1920;
+            ++res.discs;
+            res.discArea += width;
+            res.discMoment += width * x;
+            if (std::abs(x) + width / 2 > 18.8f || std::abs(width - std::round(width)) > 0.01f || frame < 20) ++res.wrongDiscs;
+        }
+        break;
     case 0x16FA5CE47F184F1E: break;                    // boxes and the text colour
     case 0xC17F69E1418CD11F:                                                   // the notice on the screen
         if (args[0] != 7) ++res.stray;
