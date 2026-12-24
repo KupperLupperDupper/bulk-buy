@@ -150,11 +150,20 @@ int main(int argc, char** argv) {
     s = {}; s.shift = true; s.more = 2; s.catalogue = true; s.shop = 3; Run("Shift in the catalogue", s, 21, 1, "Amount: 21", "Bought 21 of 21");
     s = {}; s.stubborn = true; Run("the game shows its notice anyway", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.catalogue = true; s.shop = 3; Run("the catalogue", s, 5, 1, "Amount: 5", "Bought 5 of 5");
-    s = {}; s.catalogue = true; s.shop = 3; s.cash = 100; s.more = 9; Run("the catalogue: money for 3 of 10", s, 3, 1, "Amount: 10", "Bought 3 of 10");
+    s = {}; s.catalogue = true; s.shop = 3; s.cash = 100; s.more = 9; Run("the catalogue: money for 3 of 10", s, 3, 1, "Amount: 3", "Bought 3 of 3");
+    Has("price 30 for 1, have 7 of 57");
+    Has("not the expected", false);
+    const char* discounts[] = {"the catalogue: discount on all", "the catalogue: discount on the item", "the catalogue: discount on the type", "the catalogue: discount by price", "the catalogue: the item's discount"};
+    for (int i = 0; i < 5; ++i) {
+        s = {}; s.catalogue = true; s.shop = 3; s.cash = 100; s.more = 9; s.pricing = i + 1; Run(discounts[i], s, 3, 1, "Amount: 3", "Bought 3 of 3");
+        Has("price 30 for 1, have 7 of 57");
+        Has("not the expected", false);
+    }
+    s = {}; s.catalogue = true; s.shop = 3; s.more = 9; s.pricing = 6; Run("the catalogue: no price to read", s, 1, 1, "Amount: 1", "No money or room for more");
     s = {}; s.catalogue = true; s.shop = 3; s.room = 4; s.more = 9; Run("the catalogue: room for 4", s, 4, 1, "Amount: 4", "Bought 4 of 4");
     s = {}; s.catalogue = true; s.shop = 3; s.item = 1; Run("the catalogue: not everything", s, 1, 1, "", "");
     s = {}; s.catalogue = true; s.shop = 3; s.shelf = true; Run("an item from the shelf", s, 1, 1, "", "");
-    s = {}; s.catalogue = true; s.shop = 3; s.cash = 50; s.more = 9; Run("the catalogue: money for only one", s, 1, 1, "Amount: 10", "No money or room for more");
+    s = {}; s.catalogue = true; s.shop = 3; s.cash = 50; s.more = 9; Run("the catalogue: money for only one", s, 1, 1, "Amount: 1", "No money or room for more");
     s = {}; s.catalogue = true; s.shop = 3; s.noPages = true; Run("a shop without pages", s, 1, 1, "", "");
     s = {}; s.add = 0; Run("the game refuses the rest", s, 1, 1, "Amount: 5", "Stopped: the game did not react");
     Has("the game refused 4 more");

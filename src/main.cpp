@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -33,6 +34,7 @@ constexpr int kPriority = 0, kFlags = 1, kHandle = 3, kControl = 4, kThread = 16
 // Global_1914319: f_3 is an array of shops with 446 slots each, f_16855 the shop in use (-1 for none), and
 // f_16855.f_3 what the shop menu has selected.
 constexpr int kShopData = 1914319, kShopArray = kShopData + 3, kShopStride = 446, kShelfItem = 415;
+constexpr int kDiscounts = 35 + 141, kDiscountStride = 7, kMostDiscounts = 20;      // a shop's own list of discounts
 constexpr int kShopInUse = kShopData + 16855, kMenu = kShopInUse + 3;
 constexpr int kStable = 9, kButcher = 10, kTrapper = 18;       // their numbers in f_16855 (seen in the game 2026-12-21 and 2026-12-23)
 // What may be bought in number at the trapper, by name: holsters and gun belts there are named PROVISION too, so the type does not tell.
@@ -212,6 +214,68 @@ bool Add(int item, int count) {
 }
 }  // namespace satchel
 
+// What the catalogue asks for an item, worked out as shop_general does it, since the catalogue does not give a number.
+namespace price {
+float Decimal(UINT64 slot) { return std::bit_cast<float>(static_cast<UINT32>(slot)); }
+
+// The part of the price that is left after the item's own discounts (func_1896).
+float ItemFactor(int item, UINT32 currency) {
+    float left = 1;
+    UINT64 found[32] = {};
+    found[1] = 10;
+    if (!Invoke<int>(0x4EB37AAB79AB0C48, item, &found[0])) return left;                          // _ITEMDATABASE_GET_ITEM_PRICE_MODIFIERS
+    for (int i = 0; i < (std::min)(static_cast<int>(found[0]), 10); ++i) {
+        const int id = static_cast<int>(found[2 + i]);
+        const int prices = Invoke<int>(0x5AAAF40E9B224F5E, id), parts = Invoke<int>(0x1289D8315235856D, id);      // _GET_NUMBER_OF_MODIFIED_PRICES, _GET_NUMBER_OF_MODIFIERS
+        for (int p = 0; p < prices && p < 32; ++p) {
+            if (Invoke<UINT32>(0xCB92EC9C004732B4, id, p) != bb::Joaat("COST_SHOP_DEFAULT")) continue;            // _ITEMDATABASE_GET_MODIFIED_PRICE
+            for (int m = 0; m < parts && m < 32; ++m) {
+                UINT64 part[8] = {};
+                if (Invoke<int>(0x60614A0AB580A2B5, id, m, &part[0]) && static_cast<UINT32>(part[0]) == currency) left -= Decimal(part[1]);   // _ITEMDATABASE_FILLOUT_MODIFIER
+            }
+        }
+    }
+    return left;
+}
+
+// The part that is left after the shop's discounts (func_1255): for one item, a type, a range of prices or everything.
+float ShopFactor(int shop, int item, UINT32 type, int cents) {
+    const int shops = Global(kShopArray);
+    if (shop < 0 || shop >= shops || shops >= 100) return 1;
+    const int list = kShopArray + 1 + shop * kShopStride + kDiscounts;
+    const auto decimal = [](int id) { return Decimal(static_cast<UINT32>(Global(id))); };
+    float left = 1;
+    for (int i = 0; i < kMostDiscounts; ++i) {
+        const int entry = list + 1 + i * kDiscountStride;
+        const float most = decimal(entry + 5);
+        switch (Global(entry + 1)) {
+        case 1: if (Global(entry + 2) == item) return decimal(entry + 6); break;
+        case 2: if (static_cast<UINT32>(Global(entry + 3)) == type) left *= decimal(entry + 6); break;
+        case 3: if (cents >= decimal(entry + 4) && (most <= 0 || cents <= most)) left *= decimal(entry + 6); break;
+        case 4: left *= decimal(entry + 6); break;
+        }
+    }
+    return left;
+}
+
+// In cents, or 0 when it cannot be read.
+int Catalogue(int item, UINT32 type) {
+    UINT64 cost[64] = {};
+    cost[4] = 15;
+    cost[36] = 10;
+    if (!Invoke<int>(0x74F7928816E4E181, item, bb::Joaat("COST_SHOP_DEFAULT"), &cost[0])) return 0;                        // _ITEMDATABASE_FILLOUT_ACQUIRE_COST
+    const UINT32 cash = bb::Joaat("CURRENCY_CASH");
+    for (int i = 0; i < (std::min)(static_cast<int>(cost[3]), 15); ++i) {
+        if (static_cast<UINT32>(cost[5 + i * 2]) != cash) continue;
+        int cents = static_cast<int>(cost[6 + i * 2]);
+        const float own = ItemFactor(item, cash);
+        if (own != 1) cents = static_cast<int>(std::floor(cents * own));
+        return (std::max)(0, static_cast<int>(std::lround(cents * ShopFactor(Global(kShopInUse), item, type, cents))));
+    }
+    return 0;
+}
+}  // namespace price
+
 // Takes the money, and keeps the game's two totals the shop scripts keep.
 void Pay(int cents) {
     Invoke<void>(0x466BC8769CF26A7A, cents);                                                     // _MONEY_DECREMENT_CASH_BALANCE
@@ -345,7 +409,7 @@ public:
     }
 
     // The catalogue: open says whether its Buy is on the screen. It goes away for a moment during a purchase, so the item is
-    // kept a little longer. The price is not known.
+    // kept a little longer. The price is worked out, so it only limits the amount; what is paid follows the player's own purchase.
     bb::View ReadCatalogue(int cash, bool open, ULONGLONG now) {
         bb::View v;
         v.cash = cash;
@@ -353,6 +417,7 @@ public:
         if (open) { seen_ = item; until_ = now + 1000; }
         if (!item || item != seen_ || now >= until_ || !Wanted(item, true)) return v;
         v.shown = open;
+        v.expected = price::Catalogue(item, Type(item));
         Fill(v, item, 0);
         return v;
     }
@@ -371,8 +436,9 @@ private:
         v.item = item;
         v.have = have;
         if (most > 0 && have >= 0 && have <= most) v.room = most - have;
-        if (changed_({item, v.price, have, most}))
-            Log("item %08X, kind %08X: price %d for %d, have %d of %d", item, kind, v.price, v.pack, have, most);
+        const int price = v.price ? v.price : v.expected;
+        if (changed_({item, price, have, most}))
+            Log("item %08X, kind %08X: price %d for %d, have %d of %d", item, kind, price, v.pack, have, most);
     }
     bool TrapperGoods(int item) {
         if (std::find(std::begin(kTrapperGoods), std::end(kTrapperGoods), static_cast<UINT32>(item)) != std::end(kTrapperGoods)) return true;
@@ -421,7 +487,7 @@ void ScriptMain() {
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
     LoadConfig();
-    Log("Bulk Buy 0.7.0, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log("Bulk Buy 0.7.1, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
         bb::kPadButtons[g_cfg.pad.less].name, bb::kPadButtons[g_cfg.pad.more].name);
     if (GetPrivateProfileIntA("General", "check_version", 1, (g_base + ".ini").c_str()) && version != "1.0.1491.50") {
         Log("OFF: built for 1.0.1491.50. The places it reads may have moved.");
@@ -538,6 +604,7 @@ void ScriptMain() {
             const int from = cameAt && now - cameAt < 500 ? cameFrom : last.have;
             if (price) { cameAt = 0; paidAt = now; }                    // the next purchase starts afresh
             if (amount > 1 && price) {
+                if (view.expected && price != view.expected) Log("the catalogue took %d, not the expected %d", price, view.expected);
                 // The goods can come some frames before the money goes, or after.
                 const bool ammo = satchel::IsAmmo(view.item);
                 for (int i = 0; i < 60 && view.have <= from; ++i) {

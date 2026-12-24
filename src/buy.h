@@ -12,15 +12,18 @@ struct View {
     int have = -1;                      // how many the player has
     int pack = 1;                       // how many items one purchase gives, such as 5 arrows
     bool shown = true;                  // false while the shop is busy with the purchase, and the line should not be drawn
+    int expected = 0;                   // the catalogue's price as worked out beforehand; only for the highest amount, never for paying
 };
 
 constexpr int kMostUnknown = 99;        // the highest amount when the room cannot be read
 
 // The highest amount to offer, in purchases: what the satchel holds and the money pays for, and at least 1.
+// Without a price it is 1, since the money cannot be checked.
 inline int Most(const View& v) {
-    int most = v.room >= 0 ? v.room / (std::max)(v.pack, 1) : kMostUnknown;
-    if (v.price > 0) most = (std::min)(most, v.cash / v.price);
-    return (std::max)(most, 1);
+    const int price = v.price > 0 ? v.price : v.expected;
+    if (price <= 0) return 1;
+    const int most = v.room >= 0 ? v.room / (std::max)(v.pack, 1) : kMostUnknown;
+    return (std::max)((std::min)(most, v.cash / price), 1);
 }
 
 // How many purchases are left to make in one go after the player's own: what was asked for, and never more than the cash

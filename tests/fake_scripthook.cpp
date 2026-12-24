@@ -35,6 +35,7 @@ void Prompt(int i, int priority, int flags, const char* control, int thread) {
 UINT32 Item() { return bb::Joaat(sc.item == 0 ? "CONSUMABLE_APPLE" : sc.item == 1 ? "HORSE_EQUIPMENT_SADDLE" : sc.item == 3 ? "PROVISION_MATURE_VENISON" : sc.item == 4 ? "CONSUMABLE_HERBIVORE_BAIT" : sc.item == 5 ? "PROVISION_REINFORCED_HOLSTER_BEAR" : sc.item == 6 ? "AMMO_ARROW" : sc.item == 7 ? "AMMO_TOMAHAWK" : sc.item == 8 ? "AMMO_THROWING_KNIVES" : "CONSUMABLE_HORSE_CARE_PACKAGE"); }
 bool Ammo() { return sc.item >= 6; }
 int Pack() { return sc.item == 6 ? 5 : 1; }
+UINT64 Float(float value) { UINT32 bits; memcpy(&bits, &value, sizeof(bits)); return bits; }
 UINT32 Colour() { return bb::Joaat(sc.special ? "COLOR_RPG_SPECIAL_1" : "COLOR_PURE_WHITE"); }
 bool MenuOpen() { return frame > 10 && !sc.catalogue; }
 void Buy() { if (frame > 10 && res.cash >= kPrice && have < 7 + sc.room) { have += Pack(); ++res.bought; ++res.buys; } }
@@ -55,6 +56,19 @@ void Step() {
         globals[1914319 + 16855] = sc.shop;
         globals[1914319 + 3 + 1 + sc.shop * 446 + 415] = sc.catalogue && !sc.shelf ? 0 : 0xABCD1234;
         if (sc.catalogue) globals[kMenu + 6] = Item();
+        if (sc.pricing >= 1 && sc.pricing <= 4) {
+            const int first = 1914319 + 3 + 1 + sc.shop * 446 + 35 + 141 + 1;
+            const auto discount = [&](int at, int kind, float factor) {
+                const int entry = first + at * 7;
+                globals[entry + 1] = kind; globals[entry + 6] = Float(factor);
+                if (kind == 1) globals[entry + 2] = Item();
+                if (kind == 2) globals[entry + 3] = bb::Joaat("CONSUMABLE");
+                if (kind == 3) { globals[entry + 4] = Float(10); globals[entry + 5] = Float(at ? 40.0f : 39.0f); }
+            };
+            discount(0, 3, 0.5f);                                               // a range the price is not in
+            discount(19, sc.pricing == 1 ? 4 : sc.pricing == 2 ? 1 : sc.pricing == 3 ? 2 : 3, 0.75f);
+            if (sc.pricing == 2) discount(3, 4, 0.5f);                          // the item's own price wins over this one
+        }
         globals[kMenu + 1] = sc.staleBack ? 0x4C999AAD : 0x8BD516E0;
         if (!sc.catalogue) { globals[kMenu + 9] = Item(); globals[kMenu + 10] = kEntry; }
     }
@@ -101,8 +115,26 @@ API PUINT64 nativeCall() {
     case 0xDC16122C7A20C933: if (args[0] != 55 || (args[2] != 66 && static_cast<UINT32>(args[2]) != bb::Joaat(sc.item == 8 ? "WEAPON_THROWN_THROWING_KNIVES" : "WEAPON_THROWN_TOMAHAWK"))) ++res.stray; *reinterpret_cast<int*>(args[1]) = sc.noMaximum || sc.item == 8 ? 0 : 7 + sc.room; result = 1; break;
     case 0x74F7928816E4E181: {
         UINT64* cost = reinterpret_cast<UINT64*>(args[2]);
-        if (!Ammo() || static_cast<UINT32>(args[1]) != bb::Joaat("COST_SHOP_DEFAULT") || cost[4] != 15 || cost[36] != 10) ++res.stray;
+        if ((!Ammo() && !sc.catalogue) || static_cast<UINT32>(args[0]) != Item() || static_cast<UINT32>(args[1]) != bb::Joaat("COST_SHOP_DEFAULT") || cost[4] != 15 || cost[36] != 10) ++res.stray;
         cost[1] = Pack();
+        cost[3] = 2;
+        cost[5] = bb::Joaat("SOMETHING_ELSE"); cost[6] = 1;
+        cost[7] = bb::Joaat("CURRENCY_CASH"); cost[8] = sc.pricing ? 40 : kPrice;
+        result = sc.pricing != 6;
+        break;
+    }
+    case 0x4EB37AAB79AB0C48: {                                                  // the item's own discounts
+        UINT64* found = reinterpret_cast<UINT64*>(args[1]);
+        if (static_cast<UINT32>(args[0]) != Item() || found[1] != 10) ++res.stray;
+        if (sc.pricing == 5) { found[0] = 1; found[2] = 88; result = 1; }
+        break;
+    }
+    case 0x5AAAF40E9B224F5E: case 0x1289D8315235856D: if (args[0] != 88) ++res.stray; result = 2; break;
+    case 0xCB92EC9C004732B4: if (args[0] != 88) ++res.stray; result = bb::Joaat(args[1] == 1 ? "COST_SHOP_DEFAULT" : "COST_GOLD"); break;
+    case 0x60614A0AB580A2B5: {
+        UINT64* part = reinterpret_cast<UINT64*>(args[2]);
+        if (args[0] != 88) ++res.stray;
+        part[0] = bb::Joaat(args[1] == 1 ? "CURRENCY_CASH" : "CURRENCY_GOLD_BAR"); part[1] = Float(args[1] == 1 ? 0.25f : 0.5f);
         result = 1;
         break;
     }

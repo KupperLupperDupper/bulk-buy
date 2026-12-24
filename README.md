@@ -43,7 +43,7 @@ It leaves everything else alone: horses, tack, clothing, weapons, ammunition and
 ## ✦ Use
 
 1. Select an item. **Amount** stands above the game's own hints at the lower right.
-2. Set the amount. It goes no higher than your satchel has room for.
+2. Set the amount. It goes no higher than your satchel has room for and your money pays for.
 3. Buy as usual, once.
 
 You never pay for more than you get. If the money does not reach, you get as many as you can pay for. After the purchase the amount is 1 again, which is normal buying.

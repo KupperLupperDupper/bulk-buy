@@ -19,6 +19,8 @@ int main() {
     Check("most: unknown room", bb::Most({1, 30, 100000, -1}) == 99);
     Check("most: at least 1", bb::Most({1, 30, 0, 0}) == 1);
     Check("most: whole packs", bb::Most({1, 30, 1000, 12, 0, 5}) == 2);
+    Check("most: a price worked out beforehand", bb::Most({1, 0, 303, 97, 2, 1, true, 225}) == 1 && bb::Most({1, 0, 20921, 99, 0, 1, true, 338}) == 61);
+    Check("most: no price", bb::Most({1, 0, 100000, 97}) == 1);
     Check("rest: what was asked for", bb::Rest(5, 1, 30, {1, 30, 1000, 50}) == 4);
     Check("rest: money", bb::Rest(5, 1, 30, {1, 30, 70, 50}) == 2);
     Check("rest: room", bb::Rest(5, 1, 30, {1, 30, 1000, 3}) == 3);
