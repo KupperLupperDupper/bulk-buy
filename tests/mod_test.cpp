@@ -65,7 +65,7 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
         printf("FAIL   notice \"%s\", wanted \"%s\", cleared %d, posted %d\n", r.notice, notice, r.cleared, r.posted);
         ++failures;
     }
-    if ((r.noZoom > 0) != (s.controller && s.catalogue && !s.sticks)) {
+    if ((r.noZoom > 0) != (s.controller && (s.catalogue || s.view) && !s.sticks)) {
         printf("FAIL   zoom turned off %d times\n", r.noZoom);
         ++failures;
     }
@@ -80,8 +80,8 @@ static void Run(const char* name, const FakeScenario& s, int bought, int buys, c
         printf("FAIL   %d rows of a disc, %d wrong, %.1f apart, %.2f off the middle\n", r.discs, r.wrongDiscs, r.iconGap, r.discMoment / r.discArea);
         ++failures;
     }
-    // Above Buy in the list menu, above Zoom in the catalogue, and in Zoom's place on a controller where RT changes the amount.
-    const float row = !s.catalogue ? 922.0f : s.controller && !s.sticks ? 777.0f : 728.0f;
+    // Above Buy in the list menu, one row higher when View stands there, above Zoom in the catalogue, and in Zoom's place on a controller where RT changes the amount.
+    const float row = !s.catalogue ? (s.view && (!s.controller || s.sticks) ? 873.4f : 922.0f) : s.controller && !s.sticks ? 777.0f : 728.0f;
     if (*r.line && std::abs(r.lineY * 1080 + 10 - row) > 12) {
         printf("FAIL   the line's text starts at %.0f, wanted around %.0f\n", r.lineY * 1080, row - 10);
         ++failures;
@@ -118,6 +118,10 @@ int main(int argc, char** argv) {
     s = {}; s.shop = 10; s.staleBack = true; Run("salted meat after another shop", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.shop = 10; s.selling = true; Run("selling at the butcher is left alone", s, 1, 1, "", "");
     s = {}; s.shop = 18; s.item = 4; Run("bait at the trapper", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s = {}; s.shop = 18; s.item = 4; s.view = true; Run("View left on the screen", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    Has("View is on the screen");
+    s.controller = true; Run("View, on a controller", s, 5, 1, "Amount: 5", "Bought 5 of 5");
+    s.sticks = true; Run("View, a controller's sticks", s, 5, 1, "Amount: 5", "Bought 5 of 5");
     s = {}; s.shop = 18; s.item = 5; Run("a holster at the trapper", s, 1, 1, "", "");
     Has("left alone at the trapper");
     s = {}; s.shop = 18; s.item = 4; s.selling = true; Run("selling at the trapper is left alone", s, 1, 1, "", "");

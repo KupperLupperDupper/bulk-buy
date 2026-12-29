@@ -28,7 +28,8 @@ NOTE: THE CATALOGUE'S ZOOM IS OFF BY DEFAULT ON A CONTROLLER
   RT is the game's own zoom button there, so while the amount is shown, the mod turns
   the zoom off and RT only changes the amount. To get the zoom back, choose other
   buttons below, or set catalogue_pad_zoom=1 to have both on RT. Zoom is not touched
-  anywhere else, or with keyboard and mouse.
+  anywhere else, or with keyboard and mouse. The same goes for the game's View at the
+  trapper, if it is still on the screen from the clothes.
 
 CONTROLLER: pad_less and pad_more
   LT / RT (as it comes)     pad_less=LT     pad_more=RT

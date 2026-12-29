@@ -36,6 +36,8 @@ constexpr int kPriority = 0, kFlags = 1, kHandle = 3, kControl = 4, kThread = 16
 constexpr int kShopData = 1914319, kShopArray = kShopData + 3, kShopStride = 446, kShelfItem = 415;
 constexpr int kDiscounts = 35 + 141, kDiscountStride = 7, kMostDiscounts = 20;      // a shop's own list of discounts
 constexpr int kShopInUse = kShopData + 16855, kMenu = kShopInUse + 3;
+// f_19461.f_180: the prompt "View" on clothes. The game leaves it on the screen when the trapper's Items are opened after the clothes.
+constexpr int kViewPrompt = kShopData + 19461 + 180;
 constexpr int kStable = 9, kButcher = 10, kTrapper = 18;       // their numbers in f_16855 (seen in the game 2026-12-21 and 2026-12-23)
 // What may be bought in number at the trapper, by name: holsters and gun belts there are named PROVISION too, so the type does not tell.
 constexpr UINT32 kTrapperGoods[] = {bb::Joaat("CONSUMABLE_HERBIVORE_BAIT"), bb::Joaat("CONSUMABLE_PREDATOR_BAIT"), bb::Joaat("KIT_GUN_OIL"), bb::Joaat("CONSUMABLE_COVER_SCENT"),
@@ -487,7 +489,7 @@ void ScriptMain() {
     g_log = _fsopen((g_base + ".log").c_str(), "w", _SH_DENYWR);     // readable while the game runs
     const std::string version = GameVersion();
     LoadConfig();
-    Log("Bulk Buy 0.7.2, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
+    Log("Bulk Buy 0.7.3, game %s, amount keys %d and %d, controller %s and %s", version.c_str(), g_keyLess, g_keyMore,
         bb::kPadButtons[g_cfg.pad.less].name, bb::kPadButtons[g_cfg.pad.more].name);
     if (GetPrivateProfileIntA("General", "check_version", 1, (g_base + ".ini").c_str()) && version != "1.0.1491.50") {
         Log("OFF: built for 1.0.1491.50. The places it reads may have moved.");
@@ -517,6 +519,7 @@ void ScriptMain() {
     ULONGLONG pressUntil = 0;
     ULONGLONG cameAt = 0, paidAt = 0;           // when goods last came before their money, and when money last went
     int cameFrom = 0;                           // how many the player had before those goods
+    bb::Changed<bool> viewChanged;
     UINT32 opener = 0;                          // the Buy or Sell prompt last pressed
 
     while (true) {
@@ -584,15 +587,21 @@ void ScriptMain() {
             any([](const bb::Prompt& p) { return p.control == bb::Joaat("INPUT_GAME_MENU_TAB_RIGHT"); });
         bb::View view = menu ? provisions.Read(money) : provisions.ReadCatalogue(money, catalogue, now);
         g_cfg.lineY = menu ? g_cfg.listY : g_cfg.catalogueY;
+        const int viewPrompt = menu ? Global(kViewPrompt) : 0;
+        const bool viewThere = viewPrompt && PromptValid(viewPrompt), viewShown = viewThere && PromptActive(viewPrompt);
+        if (viewChanged(viewShown) && viewShown) Log("the game's View is on the screen, above Buy");
         if (!scripts.empty()) notice.Update();
         if (view.item) {
             if (view.item != last.item) cameAt = 0;
             else if (view.have > last.have && now - paidAt > 500) { cameFrom = last.have; cameAt = now; }        // goods right after a payment belong to it
             const bool usingPad = Pad::InUse();
             const bb::PadInput input = pad.Read(usingPad, real);
-            if (usingPad && !menu && view.shown && !g_cfg.catalogueZoom && g_cfg.pad.Uses(bb::kRT)) {       // RT changes the amount here, so it must not zoom too
+            // View is on RT too. When RT changes the amount, neither may react, and the line takes the place of the hint the game hides.
+            if (usingPad && (!menu || viewThere) && view.shown && !g_cfg.catalogueZoom && g_cfg.pad.Uses(bb::kRT)) {
                 for (const int group : {0, 2}) Invoke<void>(0xFE99B66D079CF6BC, group, bb::Joaat("INPUT_INSPECT_ZOOM"), false);     // DISABLE_CONTROL_ACTION
-                g_cfg.lineY += keys::kRow;                              // the game hides its Zoom then, and the line takes its place
+                if (!menu) g_cfg.lineY += keys::kRow;
+            } else if (viewShown) {
+                g_cfg.lineY -= keys::kRow;                              // View stands where the line would, so the line goes above it
             }
             steps += input.steps + (mouseMore.Presses(g_keyMore) - mouseLess.Presses(g_keyLess)) * Step();
             if (view.item != last.item) amount = 1;                     // an amount is only meant for the item it was set on

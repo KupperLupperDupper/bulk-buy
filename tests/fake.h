@@ -3,6 +3,7 @@ struct FakeScenario {
     bool badTable = false;
     int item = 0;                // 0 an apple, 1 a saddle, 2 the care service, 3 meat of type PROVISION, 4 bait, 5 a holster of type PROVISION, 6 arrows (5 in a pack), 7 a locked tomahawk, 8 a throwing knife
     int shop = 9;                // 9 is the stable, 10 the butcher, 18 the trapper
+    bool view = false;           // the game has left "View" from the clothes on the screen
     int more = 4;                // presses of D before the player buys one
     int cash = 5000, room = 50;
     int add = 1;                 // adding to the satchel: 1 works, 2 arrives some frames later, 0 is refused, -1 says yes but nothing comes

@@ -52,9 +52,9 @@ You never pay for more than you get. If the money does not reach, you get as man
 |---|:---:|:---:|:---:|
 | **Fewer / more** | A / D, or click A / D with the mouse | LT / RT | L2 / R2 |
 
-> **Note: the catalogue's zoom is off by default on a controller.** RT is the game's own zoom button there, so while the amount is shown, the mod turns the zoom off and RT only changes the amount. To get the zoom back, [choose other buttons](#-change-the-buttons), for example LS and RS, or set `catalogue_pad_zoom=1` to have both on RT. Zoom is not touched anywhere else, or with keyboard and mouse.
+> **Note: the catalogue's zoom is off by default on a controller.** RT is the game's own zoom button there, so while the amount is shown, the mod turns the zoom off and RT only changes the amount. To get the zoom back, [choose other buttons](#-change-the-buttons), for example LS and RS, or set `catalogue_pad_zoom=1` to have both on RT. The same goes for the game's View at the trapper, if it is still on the screen from the clothes. Neither is touched anywhere else, or with keyboard and mouse.
 
- A PlayStation controller needs Steam Input, so that Windows sees it as an Xbox controller.
+A PlayStation controller needs Steam Input, so that Windows sees it as an Xbox controller. Without Steam, for example from Epic Games or the Rockstar Games Launcher, use a program that makes the controller look like an Xbox controller, such as DS4Windows. That way is not tried with this mod.
 
 ## ✦ What it changes in your game
 

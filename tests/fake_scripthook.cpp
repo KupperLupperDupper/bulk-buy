@@ -22,7 +22,7 @@ std::vector<UINT64> args;
 UINT64 hash, result;
 FakeScenario sc;
 FakeResult res;
-int frame, have, late, lateAt, boughtAt;
+int frame, have, late, lateAt, boughtAt, zoomOffAt;
 float iconX;                    // where the last button was drawn
 bool playerBuys;
 bool asked;                              // for the icon dictionary
@@ -52,6 +52,7 @@ void Step() {
         if (sc.catalogue && !sc.noPages) Prompt(5, 2, 2, "INPUT_GAME_MENU_TAB_RIGHT", kShopThread);
         Prompt(2, 3, 2 | 4, "INPUT_GAME_MENU_OPTION", kShopThread);
         Prompt(3, 1, 2, "INPUT_CONTEXT_X", kCampThread);        // another script's prompt
+        if (sc.view) globals[1914319 + 19461 + 180] = 300;
         globals[1914319 + 3] = 40;
         globals[1914319 + 16855] = sc.shop;
         globals[1914319 + 3 + 1 + sc.shop * 446 + 415] = sc.catalogue && !sc.shelf ? 0 : 0xABCD1234;
@@ -95,7 +96,9 @@ API PUINT64 nativeCall() {
     case 0x8E34C953364A76DD: result = static_cast<UINT32>(args[0]) == bb::Joaat("shop_horse_shop_sp"); break;
     case 0x724CB89D35B283D0: result = args[0] == kShopThread ? bb::Joaat("shop_horse_shop_sp") : bb::Joaat("player_camp"); break;
     case 0x347469FBDD1589A9: result = args[0] != 0; break;
-    case 0x546E342E01DE71CF: result = args[0] == 101 && !(sc.catalogue && frame >= 28 && frame < 34); break;     // gone during a purchase
+    case 0x546E342E01DE71CF:
+        if (args[0] == 300) { result = sc.view && (!zoomOffAt || frame > zoomOffAt + 1); break; }       // hidden while its control is off
+        result = args[0] == 101 && !(sc.catalogue && frame >= 28 && frame < 34); break;     // gone during a purchase
     case 0x4E511D093A86AD49: result = static_cast<UINT32>(args[0]) == bb::Joaat("SHOP_MENU") && MenuOpen(); break;
     case 0x580417101DDB492F: result = (static_cast<UINT32>(args[1]) == bb::Joaat("INPUT_GAME_MENU_ACCEPT") && playerBuys) ||
         (frame == 5 && static_cast<UINT32>(args[1]) == bb::Joaat(sc.selling ? "INPUT_SHOP_SELL" : "INPUT_SHOP_BUY")); break;
@@ -174,7 +177,7 @@ API PUINT64 nativeCall() {
     case 0xE787F05DFC977BDE: if (Ammo()) ++res.stray; result = have; break;
     case 0xDB917DA5C6835FCC: break;                                             // English
     case 0xA571D46727E2B718: result = !sc.controller; break;                    // keyboard and mouse
-    case 0xFE99B66D079CF6BC: if (static_cast<UINT32>(args[1]) != bb::Joaat("INPUT_INSPECT_ZOOM")) ++res.stray; ++res.noZoom; break;
+    case 0xFE99B66D079CF6BC: if (static_cast<UINT32>(args[1]) != bb::Joaat("INPUT_INSPECT_ZOOM")) ++res.stray; ++res.noZoom; zoomOffAt = frame; break;
     case 0x337F88E3A063995F: if (static_cast<UINT32>(args[0]) != Item()) ++res.stray; result = sc.special; break;
     case 0x430386FE9BF80B45: result = 1; break;                                 // sounds
     case 0xCE5D0FFE83939AF1: if (text(2) != "HUD_SHOP_SOUNDSET") ++res.stray; break;
@@ -277,7 +280,7 @@ extern "C" API void FakeRun(const FakeScenario* scenario, FakeResult* out) {
     sc = *scenario;
     res = {};
     res.cash = sc.cash;
-    frame = 0;
+    frame = zoomOffAt = 0;
     have = 7;
     late = lateAt = boughtAt = 0;
     playerBuys = false;
